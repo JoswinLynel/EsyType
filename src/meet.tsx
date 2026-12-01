@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Empty, Icon, toastError } from "./ui";
@@ -36,11 +36,28 @@ function Meter({ label, side }: { label: string; side: Side }) {
   );
 }
 
+/** A transcript: who, minutes:seconds into the meeting, and what was said. */
+function Lines({ lines, live }: { lines: Line[]; live?: boolean }) {
+  return (
+    <ol className="meet-lines" aria-label="Transcript" aria-live={live ? "polite" : undefined}>
+      {lines.map((l, i) => (
+        <li key={i} className="meet-line">
+          <span className="meet-who">{l.source === "you" ? "You" : "Others"}</span>
+          <span className="meet-at">{clock(l.start_ms)}</span>
+          <span className="meet-text">{l.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** EsyMeet (plan 8.3): start, pause and stop a meeting session; its time and both sides' levels while it runs; the
- *  latest sessions. Transcription comes in 9.1-9.2: for now no text and no audio are kept. */
+ *  latest sessions, each with its saved transcript (9.2). No audio is kept. */
 export function MeetPage() {
   const [st, setSt] = useState<State>({ status: "idle" });
   const [list, setList] = useState<Meeting[]>([]);
+  const [open, setOpen] = useState<{ id: number; lines: Line[] } | null>(null);
+  const toggle = (id: number) => open?.id === id ? setOpen(null) : invoke<Line[]>("meet_lines", { id }).then((lines) => setOpen({ id, lines })).catch(toastError);
   const refresh = () => {
     invoke<State>("meet_state").then(setSt).catch(() => {});
     invoke<Meeting[]>("meet_list").then(setList).catch(() => {});
@@ -65,7 +82,7 @@ export function MeetPage() {
         <section className="panel meet-start">
           <h2>Transcribe a meeting</h2>
           <p className="small">EsyMeet listens to your microphone (You) and to what your PC plays (Others), on this PC only. Let people know you're transcribing.</p>
-          <p className="small">This test build shows the transcript while the meeting runs; it isn't saved after Stop yet. No audio is kept.</p>
+          <p className="small">The transcript is saved on this PC as the meeting runs. No audio is kept.</p>
           <div className="row"><button className="btn primary" onClick={() => act("meet_session_start")}>Start transcription</button></div>
         </section>
       ) : (
@@ -80,15 +97,7 @@ export function MeetPage() {
             <Meter label="Others" side={st.others} />
           </div>
           {st.behind > 2 && <p className="small" role="status">Catching up: {st.behind} pieces waiting.</p>}
-          <ol className="meet-lines" aria-label="Transcript" aria-live="polite">
-            {st.lines.map((l, i) => (
-              <li key={i} className="meet-line">
-                <span className="meet-who">{l.source === "you" ? "You" : "Others"}</span>
-                <span className="meet-at">{clock(l.start_ms)}</span>
-                <span className="meet-text">{l.text}</span>
-              </li>
-            ))}
-          </ol>
+          <Lines lines={st.lines} live />
           <div className="row">
             {st.status === "recording"
               ? <button className="btn" onClick={() => act("meet_pause")}>Pause</button>
@@ -102,14 +111,22 @@ export function MeetPage() {
         {past.length === 0 ? <Empty icon="meet" title="No meetings yet" text="Meetings you transcribe appear here." /> : (
           <ul className="entries lrows" aria-label="Recent meetings">
             {past.map((m) => (
-              <li key={m.id} className="lrow">
+              <Fragment key={m.id}>
+              <li className="lrow">
                 <span className="ltile" aria-hidden="true"><Icon name="meet" size={15} /></span>
                 <div className="lmain">
                   <span className="lwords"><b>{m.title}</b></span>
                   <span className="ldetails">{when(m.started_at)} · {length(m.duration_ms)}</span>
                 </div>
                 {m.status !== "done" && <span className={"chip " + (m.status === "interrupted" ? "amber" : "green")}>{m.status === "interrupted" ? "Interrupted" : m.status === "paused" ? "Paused" : "Recording"}</span>}
+                <button className="btn" aria-expanded={open?.id === m.id} onClick={() => toggle(m.id)}>{open?.id === m.id ? "Hide transcript" : "Transcript"}</button>
               </li>
+              {open?.id === m.id && (
+                <li className="meet-past">
+                  {open.lines.length ? <Lines lines={open.lines} /> : <p className="small">Nothing was transcribed in this meeting.</p>}
+                </li>
+              )}
+              </Fragment>
             ))}
           </ul>
         )}

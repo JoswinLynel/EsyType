@@ -4,6 +4,17 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-01: EsyMeet 9.2, saved transcripts and crash recovery (test build, not released)
+
+- **Saved as it goes:** each transcript line is saved as soon as it is transcribed (database v11, `meeting_lines`). Past meetings open their transcript from Recent meetings.
+- **No audio kept:** each 30 s audio file is deleted as soon as everything in it is transcribed, and the rest at Stop.
+- **Crash recovery:** after a crash, the next start transcribes the audio that was left, skipping what is already saved, then deletes it.
+- **Tests:**
+  - Unit 75/75.
+  - New saving and recovery suite 14/14: 3.1% word errors over the 229-word talk. A crash at 55 s lost nothing and doubled nothing; the recovered lines match the uncut meeting's.
+  - Affected suites passed.
+- Record: `docs/testing/2026-12-01-esymeet-9.2-saving.md`.
+
 ### 2026-12-01: EsyMeet 9.1, meeting transcription with dictation first (test build, not released)
 
 - **Pieces:** each side of a meeting is cut into pieces at natural pauses (at most 15 s, with a 1 s overlap and the repeated words removed) and transcribed in the background. Lines appear live on the EsyMeet page.

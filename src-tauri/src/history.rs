@@ -111,6 +111,17 @@ const MIGRATIONS: &[&str] = &[
         status      TEXT NOT NULL,
         created_at  INTEGER NOT NULL
     );",
+    // v11: EsyMeet transcript lines (plan 9.2), saved as each piece is transcribed. source: you (microphone) or others
+    // (the PC's sound); start_ms / end_ms: into the meeting. No audio.
+    "CREATE TABLE meeting_lines (
+        id          INTEGER PRIMARY KEY,
+        meeting_id  INTEGER NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+        source      TEXT NOT NULL,
+        start_ms    INTEGER NOT NULL,
+        end_ms      INTEGER NOT NULL,
+        text        TEXT NOT NULL
+    );
+    CREATE INDEX meeting_lines_meeting ON meeting_lines(meeting_id, start_ms);",
 ];
 
 /// Kinds of app for Insights, by the program's file name only (never window titles or what was written). A browser is
@@ -140,6 +151,15 @@ pub fn latest_schema() -> i64 {
 #[cfg(test)]
 pub fn migration(i: usize) -> &'static str {
     MIGRATIONS[i]
+}
+
+/// A line of an EsyMeet transcript (v11).
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct MeetingLine {
+    pub source: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: String,
 }
 
 /// An EsyMeet session (v10).
@@ -493,7 +513,7 @@ impl History {
     /// database file, its log or upgrade backups.
     pub fn clear_everything(&self) -> Result<(), String> {
         self.conn
-            .execute_batch("DELETE FROM transcripts; DELETE FROM dictionary; DELETE FROM snippets; DELETE FROM scratchpad_notes; DELETE FROM usage_days; DELETE FROM usage_apps; DELETE FROM meetings; VACUUM;")
+            .execute_batch("DELETE FROM transcripts; DELETE FROM dictionary; DELETE FROM snippets; DELETE FROM scratchpad_notes; DELETE FROM usage_days; DELETE FROM usage_apps; DELETE FROM meeting_lines; DELETE FROM meetings; VACUUM;")
             .map_err(err)?;
         self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).map_err(err)?;
         remove_backups(&self.path);
@@ -532,6 +552,33 @@ impl History {
             .execute("UPDATE meetings SET status = 'interrupted', ended_at = started_at + duration_ms WHERE status IN ('recording', 'paused')", [])
             .map_err(err)?;
         Ok(ids)
+    }
+
+    /// EsyMeet: saves a transcript line as soon as its piece is transcribed.
+    pub fn meeting_line(&self, meeting_id: i64, source: &str, start_ms: i64, end_ms: i64, text: &str) -> Result<(), String> {
+        self.conn
+            .execute("INSERT INTO meeting_lines (meeting_id, source, start_ms, end_ms, text) VALUES (?1, ?2, ?3, ?4, ?5)", params![meeting_id, source, start_ms, end_ms, text])
+            .map_err(err)?;
+        Ok(())
+    }
+
+    /// EsyMeet: a meeting's transcript, in time order.
+    pub fn meeting_lines(&self, meeting_id: i64) -> Result<Vec<MeetingLine>, String> {
+        let mut st = self.conn.prepare("SELECT source, start_ms, end_ms, text FROM meeting_lines WHERE meeting_id = ?1 ORDER BY start_ms, id").map_err(err)?;
+        let rows = st.query_map(params![meeting_id], |r| Ok(MeetingLine { source: r.get(0)?, start_ms: r.get(1)?, end_ms: r.get(2)?, text: r.get(3)? })).map_err(err)?;
+        rows.collect::<Result<_, _>>().map_err(err)
+    }
+
+    /// EsyMeet: how far a side is transcribed within [from_ms, to_ms) (one recorded part): the end of its last saved line
+    /// there, ms into the meeting, or 0. Recovery after a crash transcribes only what is left.
+    pub fn meeting_done_until(&self, meeting_id: i64, source: &str, from_ms: i64, to_ms: i64) -> Result<i64, String> {
+        self.conn
+            .query_row(
+                "SELECT COALESCE(MAX(end_ms), 0) FROM meeting_lines WHERE meeting_id = ?1 AND source = ?2 AND start_ms >= ?3 AND start_ms < ?4",
+                params![meeting_id, source, from_ms, to_ms],
+                |r| r.get(0),
+            )
+            .map_err(err)
     }
 
     /// EsyMeet: the latest sessions, newest first.
@@ -764,8 +811,17 @@ mod tests {
         assert_eq!((get(m).status.as_str(), get(m).duration_ms, get(m).app.as_deref()), ("done", 125_000, Some("Zoom")));
         assert!(get(m).ended_at.is_some());
         assert_eq!((get(cut).status.as_str(), get(cut).ended_at), ("interrupted", Some(get(cut).started_at + 30_000)));
+        // transcript lines (v11): in time order; "done until" per side
+        h.meeting_line(m, "others", 5_000, 9_000, "Second.").unwrap();
+        h.meeting_line(m, "you", 1_000, 4_000, "First.").unwrap();
+        let lines = h.meeting_lines(m).unwrap();
+        assert_eq!(lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["First.", "Second."]);
+        let done = |id, side, from, to| h.meeting_done_until(id, side, from, to).unwrap();
+        assert_eq!((done(m, "others", 0, i64::MAX), done(m, "you", 0, i64::MAX), done(cut, "you", 0, i64::MAX)), (9_000, 4_000, 0));
+        assert_eq!((done(m, "others", 0, 5_000), done(m, "others", 5_000, 6_000)), (0, 9_000), "per part");
         h.clear_everything().unwrap();
         assert!(h.meetings_recent(10).unwrap().is_empty(), "Delete all data removes meetings");
+        assert!(h.meeting_lines(m).unwrap().is_empty(), "... and their transcripts");
         let id = h.add(Some("hello world"), "Hello world.", "verbatim", "base", 1200, 800, "pasted", Some("WINWORD.EXE")).unwrap();
         h.add(None, "Second note about 50% off", "verbatim", "base", 900, 700, "typed", None).unwrap();
         let (all, total) = h.list("", 50, 0).unwrap();

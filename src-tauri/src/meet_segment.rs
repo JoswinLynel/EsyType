@@ -58,6 +58,11 @@ impl Segmenter {
         out
     }
 
+    /// The timeline position before which this segmenter needs no more audio (what it holds starts here).
+    pub fn position(&self) -> u64 {
+        self.start
+    }
+
     /// The end of the session: whatever speech is left.
     pub fn finish(&mut self) -> Option<Piece> {
         let tail = std::mem::take(&mut self.frame);

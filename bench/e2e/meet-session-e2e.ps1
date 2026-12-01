@@ -101,9 +101,9 @@ try {
   # 3. Temporary audio in 30 s pieces
   Start-Sleep 30
   $p0 = Pieces $id 0
-  Check 'Audio is cut into 30 s pieces (microphone and PC sound)' (($p0.Name -contains 'mic-00000.f32') -and ($p0.Name -contains 'mic-00001.f32') -and ($p0.Name -contains 'system-00000.f32')) (($p0.Name) -join ', ')
-  $first = $p0 | Where-Object Name -eq 'mic-00000.f32'
-  Check 'A finished piece is exactly 30 s (480,000 samples)' ($first.Length -eq 480000 * 4) "$($first.Length / 4) samples"
+  # (9.2: a finished piece is deleted once transcribed, so the first may already be gone; meet-save-e2e.ps1 checks that)
+  Check 'Audio is cut into 30 s pieces (microphone and PC sound)' (($p0.Name -contains 'mic-00001.f32') -and ($p0.Name -contains 'system-00001.f32')) (($p0.Name) -join ', ')
+  Check 'No piece is longer than 30 s (480,000 samples)' (-not ($p0 | Where-Object Length -gt (480000 * 4))) ''
   # 4. No prompt during a session, even when a meeting app uses the microphone
   $m = Start-Process $Meet -ArgumentList 20, "`"$scratch`"" -PassThru -WindowStyle Hidden
   Start-Sleep 12
@@ -133,7 +133,7 @@ try {
   Check 'Stop: saved as done, with the time recorded (pause left out)' ($r[0] -eq 'done' -and [math]::Abs([int64]$r[1] / 1000 - $before) -le 3 -and $r[2]) "$([int64]$r[1] / 1000) s against $before s on the clock"
   Check '... its temporary audio is deleted' (-not (Test-Path (Join-Path $audio $id))) ''
   Check '... and it is listed under Recent meetings' (Has 'Meeting.{0,4}(Mon|Tue|Wed|Thu|Fri|Sat|Sun)') "'$(Texts)'"
-  # 9. A session cut off by a crash: interrupted at the next start, audio deleted
+  # 9. A session cut off by a crash: interrupted at the next start, its audio transcribed and deleted
   Invoke-El (Find-El $root 'Start transcription' $CT::Button); Start-Sleep 12   # past the first 10 s save
   $cut = (Sql "SELECT id FROM meetings ORDER BY id DESC LIMIT 1")[0][0]
   $had = Test-Path (Join-Path $audio $cut)
@@ -142,7 +142,8 @@ try {
   $r = (Sql "SELECT status, duration_ms FROM meetings WHERE id = $cut")[0]
   Check 'A session cut off by a crash is marked interrupted at the next start' ($r[0] -eq 'interrupted') "$($r[0])"
   Check '... keeping the time saved before the crash (every 10 s)' ([int64]$r[1] -ge 9000) "$([int64]$r[1] / 1000) s of about 12"
-  Check '... its leftover audio is deleted' ($had -and -not (Test-Path $audio)) "had audio: $had"
+  for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $audio $cut)); $i++) { Start-Sleep 1 }   # 9.2: transcribed first, then deleted
+  Check '... its leftover audio is transcribed, then deleted' ($had -and -not (Test-Path (Join-Path $audio $cut))) "had audio: $had; $i s"
   Check '... and the page shows it as Interrupted' (Has 'Interrupted') "'$(Texts)'"
 } catch {
   "STOPPED: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"

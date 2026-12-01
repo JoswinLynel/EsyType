@@ -486,9 +486,11 @@ fn meet_tray(app: &AppHandle) {
 
 // ---------- EsyMeet: the recording session (plan 8.3) ----------
 
-/// Seconds per temporary audio piece (8.1 report). In 8.3 nothing is transcribed yet, so every piece is deleted when
-/// the session ends; from 9.2 each piece goes once its text is saved. No meeting audio is kept.
+/// Seconds per temporary audio piece (8.1 report). A piece's file is deleted as soon as everything in it is
+/// transcribed and saved (9.2), and the rest at Stop. No meeting audio is kept.
 const MEET_PIECE_SECS: u32 = 30;
+const MEET_PIECE: u64 = MEET_PIECE_SECS as u64 * meet_segment::RATE as u64;
+const SIDES: [&str; 2] = ["you", "others"]; // capture::Source order: microphone, PC sound
 
 /// An open meeting session. `capture` is None while paused; each resume records a new part (its own folder).
 struct Session {
@@ -498,16 +500,6 @@ struct Session {
     part: u32,
     /// Time recorded by the parts already stopped.
     recorded: Duration,
-    /// The transcript so far (9.1), in the order pieces finish; shown sorted by time.
-    lines: Arc<Mutex<Vec<Line>>>,
-}
-
-/// One transcribed piece: who ("you": your microphone, "others": the PC's sound), when (ms into the meeting), the text.
-#[derive(Clone, serde::Serialize)]
-struct Line {
-    source: &'static str,
-    start_ms: u64,
-    text: String,
 }
 
 impl Session {
@@ -516,49 +508,103 @@ impl Session {
     }
 }
 
-/// Where sessions keep their temporary audio pieces (deleted when the session ends, and at start-up after a crash).
+/// Where sessions keep their temporary audio pieces (deleted once transcribed, at Stop, and after a crash once the
+/// leftovers are transcribed).
 fn meeting_audio_dir() -> std::path::PathBuf {
     settings::data_dir().join("meeting-audio")
 }
 
+/// Deletes a part's audio files as soon as nothing in them is still needed: everything before the segmenter's position
+/// that is not in a piece waiting to be transcribed (9.2).
+struct Pruner {
+    dir: std::path::PathBuf,
+    /// Per side: the timeline position the segmenter no longer needs audio before.
+    consumed: [std::sync::atomic::AtomicU64; 2],
+    /// Per side: start positions of pieces sent and not yet saved.
+    pending: Mutex<[std::collections::BTreeMap<u64, usize>; 2]>,
+    /// Per side: the next file not yet deleted.
+    next: Mutex<[u64; 2]>,
+}
+
+impl Pruner {
+    fn prune(&self, i: usize) {
+        let safe = self.pending.lock().unwrap()[i].keys().next().copied().unwrap_or(u64::MAX).min(self.consumed[i].load(Ordering::SeqCst));
+        let mut next = self.next.lock().unwrap();
+        while (next[i] + 1) * MEET_PIECE <= safe {
+            let _ = std::fs::remove_file(self.dir.join(format!("{}-{:05}.f32", if i == 0 { "mic" } else { "system" }, next[i])));
+            next[i] += 1;
+        }
+    }
+    fn add(&self, i: usize, start: u64) {
+        *self.pending.lock().unwrap()[i].entry(start).or_default() += 1;
+    }
+    fn done(&self, i: usize, start: u64) {
+        let mut p = self.pending.lock().unwrap();
+        if let Some(n) = p[i].get_mut(&start) {
+            *n -= 1;
+            if *n == 0 {
+                p[i].remove(&start);
+            }
+        }
+        drop(p);
+        self.prune(i);
+    }
+}
+
+/// Queues a meeting piece and saves its text as a transcript line when it is done (9.2). A piece cut mid-talk repeats
+/// the end of the one before: those words are dropped against the side's last saved line. `then` runs afterwards.
+fn queue_piece(app: &AppHandle, meeting: i64, side: usize, offset_ms: u64, p: meet_segment::Piece, then: impl FnOnce() + Send + 'static) {
+    let start_ms = offset_ms + p.start * 1000 / meet_segment::RATE as u64;
+    let end_ms = start_ms + p.pcm.len() as u64 * 1000 / meet_segment::RATE as u64;
+    let (continues, a) = (p.continues, app.clone());
+    app.state::<Shared>().engine.meeting(p.pcm, &meeting_language(app), Box::new(move |r| {
+        match r {
+            Ok(text) if !text.is_empty() => {
+                let saved = with_history(&a, |h| {
+                    let prev = h.meeting_lines(meeting)?.into_iter().rev().find(|l| l.source == SIDES[side]).map(|l| l.text);
+                    let text = match (continues, prev) {
+                        (true, Some(p)) => meet_segment::stitch(&p, &text),
+                        _ => text,
+                    };
+                    if text.is_empty() { Ok(()) } else { h.meeting_line(meeting, SIDES[side], start_ms as i64, end_ms as i64, &text) }
+                });
+                if let Err(e) = saved {
+                    eprintln!("meeting line not saved: {e}");
+                }
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("meeting piece: {e}"),
+        }
+        then();
+        let _ = a.emit("meet-state", ());
+    }));
+}
+
 /// Records a part of a session (a Start or a Resume), cutting each side into pieces at pauses (meet_segment) and
 /// queueing them for transcription behind any dictation. `offset`: time recorded before this part.
-fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration, lines: &Arc<Mutex<Vec<Line>>>) -> Result<capture::Capture, String> {
+fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration) -> Result<capture::Capture, String> {
     let mic = app.state::<Shared>().settings.lock().unwrap().mic.clone();
+    let dir = meeting_audio_dir().join(id.to_string()).join(format!("part-{part}"));
     let (tap, rx) = std::sync::mpsc::channel();
-    let c = capture::start(&meeting_audio_dir().join(id.to_string()).join(format!("part-{part}")), mic, Some(MEET_PIECE_SECS), Some(tap))?;
-    let (app, lines, offset_ms) = (app.clone(), lines.clone(), offset.as_millis() as u64);
+    let c = capture::start(&dir, mic, Some(MEET_PIECE_SECS), Some(tap))?;
+    let offset_ms = offset.as_millis() as u64;
+    let _ = std::fs::write(dir.join("offset_ms"), offset_ms.to_string()); // for recovery after a crash
+    let pruner = Arc::new(Pruner { dir, consumed: Default::default(), pending: Default::default(), next: Default::default() });
+    let app = app.clone();
     std::thread::spawn(move || {
         let mut seg = [meet_segment::Segmenter::default(), meet_segment::Segmenter::default()];
         let send = |i: usize, p: meet_segment::Piece| {
-            let source = if i == 0 { "you" } else { "others" };
-            let (start_ms, continues) = (offset_ms + p.start * 1000 / meet_segment::RATE as u64, p.continues);
-            let (lines, a) = (lines.clone(), app.clone());
-            app.state::<Shared>().engine.meeting(p.pcm, &meeting_language(&app), Box::new(move |r| {
-                match r {
-                    Ok(text) if !text.is_empty() => {
-                        let mut l = lines.lock().unwrap();
-                        // a piece cut mid-talk repeats the end of the one before: drop those words
-                        let prev = l.iter().rev().find(|x| x.source == source).map(|x| x.text.clone());
-                        let text = match (continues, prev) {
-                            (true, Some(p)) => meet_segment::stitch(&p, &text),
-                            _ => text,
-                        };
-                        if !text.is_empty() {
-                            l.push(Line { source, start_ms, text });
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(e) => eprintln!("meeting piece: {e}"),
-                }
-                let _ = a.emit("meet-state", ());
-            }));
+            let (start, pr) = (p.start, pruner.clone());
+            pruner.add(i, start);
+            queue_piece(&app, id, i, offset_ms, p, move || pr.done(i, start));
         };
         for (src, at, v) in rx {
             let i = src as usize;
             for p in seg[i].push(at, &v) {
                 send(i, p);
             }
+            pruner.consumed[i].store(seg[i].position(), Ordering::SeqCst);
+            pruner.prune(i);
         }
         // the part ended (Pause or Stop): what is left of each side
         for (i, s) in seg.iter_mut().enumerate() {
@@ -568,6 +614,68 @@ fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration, lines: &Ar
         }
     });
     Ok(c)
+}
+
+/// After a crash (9.2): transcribes the audio left in interrupted sessions' folders, skipping what each side already
+/// has saved, then deletes the folders. Waits for the speech model. Nothing is lost and nothing is doubled.
+fn finish_leftovers(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let folders: Vec<_> = std::fs::read_dir(meeting_audio_dir()).into_iter().flatten().flatten().filter_map(|e| Some((e.file_name().to_str()?.parse::<i64>().ok()?, e.path()))).collect();
+        if folders.is_empty() {
+            return;
+        }
+        for _ in 0..600 {
+            if app.state::<Shared>().loaded.lock().unwrap().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        for (id, dir) in folders {
+            let left = Arc::new(std::sync::atomic::AtomicUsize::new(1)); // 1 until every piece is queued
+            let tidy = {
+                let (left, dir) = (left.clone(), dir.clone());
+                move || {
+                    if left.fetch_sub(1, Ordering::SeqCst) == 1 {
+                        let _ = std::fs::remove_dir_all(&dir);
+                        trace!("meeting leftovers transcribed");
+                    }
+                }
+            };
+            // parts in time order, each with where it starts in the meeting and where the next one does
+            let mut parts: Vec<(u64, std::path::PathBuf)> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir())
+                .map(|p| (std::fs::read_to_string(p.join("offset_ms")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0), p))
+                .collect();
+            parts.sort();
+            for (k, (offset_ms, part)) in parts.iter().enumerate() {
+                let (offset_ms, until) = (*offset_ms, parts.get(k + 1).map_or(i64::MAX, |p| p.0 as i64));
+                for (i, file) in ["mic", "system"].iter().enumerate() {
+                    let done_ms = with_history(&app, |h| h.meeting_done_until(id, SIDES[i], offset_ms as i64, until)).unwrap_or(0).max(0) as u64;
+                    let skip = done_ms.saturating_sub(offset_ms) * meet_segment::RATE as u64 / 1000; // already transcribed
+                    let mut pieces: Vec<_> = std::fs::read_dir(part).into_iter().flatten().flatten().map(|e| e.path())
+                        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&format!("{file}-")) && n.ends_with(".f32")))
+                        .collect();
+                    pieces.sort();
+                    let mut seg = meet_segment::Segmenter::default();
+                    let mut out = Vec::new();
+                    for f in pieces {
+                        let n: u64 = f.file_stem().and_then(|s| s.to_str()).and_then(|s| s.rsplit('-').next()).and_then(|s| s.parse().ok()).unwrap_or(0);
+                        let pcm: Vec<f32> = std::fs::read(&f).unwrap_or_default().chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+                        let at = n * MEET_PIECE;
+                        let from = skip.saturating_sub(at).min(pcm.len() as u64) as usize;
+                        out.extend(seg.push(at + from as u64, &pcm[from..]));
+                    }
+                    out.extend(seg.finish());
+                    for p in out {
+                        left.fetch_add(1, Ordering::SeqCst);
+                        let t = tidy.clone();
+                        queue_piece(&app, id, i, offset_ms, p, t);
+                    }
+                }
+            }
+            tidy();
+        }
+    });
 }
 
 /// The language meetings are transcribed in: the Speech setting with a multilingual model, otherwise English.
@@ -590,8 +698,7 @@ fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
         None => "Meeting".to_string(),
     };
     let id = with_history(app, |h| h.meeting_start(&title, app_name))?;
-    let lines = Arc::new(Mutex::new(Vec::new()));
-    let capture = match record_part(app, id, 0, Duration::ZERO, &lines) {
+    let capture = match record_part(app, id, 0, Duration::ZERO) {
         Ok(c) => c,
         Err(e) => {
             let _ = with_history(app, |h| h.meeting_finish(id, 0));
@@ -599,7 +706,7 @@ fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
         }
     };
     trace!("meeting started");
-    *session = Some(Session { id, app: app_name.map(str::to_string), capture: Some(capture), part: 0, recorded: Duration::ZERO, lines });
+    *session = Some(Session { id, app: app_name.map(str::to_string), capture: Some(capture), part: 0, recorded: Duration::ZERO });
     drop(session);
     shared.meeting_live.store(true, Ordering::SeqCst);
     set_tray(app, "hidden");
@@ -647,7 +754,7 @@ fn meet_resume(app: AppHandle) -> Result<(), String> {
     let s = guard.as_mut().ok_or("No meeting is being transcribed.")?;
     if s.capture.is_none() {
         s.part += 1;
-        s.capture = Some(record_part(&app, s.id, s.part, s.recorded, &s.lines)?);
+        s.capture = Some(record_part(&app, s.id, s.part, s.recorded)?);
     }
     let (id, ms) = (s.id, s.recorded.as_millis() as i64);
     drop(guard);
@@ -686,14 +793,19 @@ fn meet_state(app: AppHandle) -> serde_json::Value {
         Some(st) => json!({ "device": st[i].device, "level": st[i].level, "live": st[i].live, "note": st[i].events.last().cloned() }),
         None => json!({ "device": null, "level": 0.0, "live": false, "note": null }),
     };
-    let mut lines = s.lines.lock().unwrap().clone();
-    lines.sort_by_key(|l| l.start_ms);
+    let lines = with_history(&app, |h| h.meeting_lines(s.id)).unwrap_or_default(); // saved as they finish (9.2)
     json!({
         "status": if s.capture.is_some() { "recording" } else { "paused" },
         "id": s.id, "app": s.app, "elapsed_ms": s.elapsed().as_millis() as u64,
         "you": src(0), "others": src(1),
         "lines": lines, "behind": shared.engine.meeting_backlog(),
     })
+}
+
+/// The EsyMeet page: a past meeting's transcript.
+#[tauri::command]
+fn meet_lines(app: AppHandle, id: i64) -> Result<Vec<history::MeetingLine>, String> {
+    with_history(&app, |h| h.meeting_lines(id))
 }
 
 /// The EsyMeet page: the latest sessions.
@@ -703,15 +815,13 @@ fn meet_list(app: AppHandle) -> Result<Vec<history::Meeting>, String> {
 }
 
 /// At start-up, as soon as the database is open: sessions cut off by a crash or a forced close are marked interrupted
-/// (with the time last saved, at most MEET_SAVE old), and any temporary meeting audio left behind is deleted (nothing
-/// is transcribed yet, so there is nothing to recover from it in 8.3).
+/// (with the time last saved, at most MEET_SAVE old). Their leftover audio is transcribed later (finish_leftovers).
 fn recover_meetings(h: &history::History) {
     if let Ok(ids) = h.meetings_interrupted() {
         if !ids.is_empty() {
             trace!("meetings interrupted: {}", ids.len());
         }
     }
-    let _ = std::fs::remove_dir_all(meeting_audio_dir());
 }
 
 /// How often a running session's time is saved, so a session cut off by a crash keeps about its real length.
@@ -2450,6 +2560,7 @@ fn main() {
             create_prompt(app.handle())?;
             create_tray(app.handle())?;
             watch_meetings(app.handle());
+            finish_leftovers(app.handle());
             // Test builds only: a meeting session from the start (with ESYTYPE_TEST_MEET_SYSTEM_FILE: a known talk), for
             // timing dictation while a meeting is transcribed.
             #[cfg(feature = "e2e")]
@@ -2494,7 +2605,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, meet_state, meet_list,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, meet_state, meet_list, meet_lines,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");
