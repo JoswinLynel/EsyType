@@ -6,18 +6,18 @@
 Hold a shortcut, speak, release. Your words are turned into text on your own PC and typed wherever your cursor is.<br>
 No account, no cloud, no subscription, no usage limit.</p>
 
-<p align="center"><a href="download/EsyType_0.5.1_x64-setup.exe"><b>⬇ Download EsyType 0.5.1 for Windows</b></a> (5.6 MB, 64-bit Windows 10 or 11)</p>
+<p align="center"><a href="download/EsyType_0.6.0_x64-setup.exe"><b>⬇ Download EsyType 0.6.0 for Windows</b></a> (5.8 MB, 64-bit Windows 10 or 11)</p>
 
 ![EsyType: hold the shortcut, speak, release](docs/images/dictation-ctrl-space-0.5.0.png)
 
 ## Install
 
-1. Download [`EsyType_0.5.1_x64-setup.exe`](download/EsyType_0.5.1_x64-setup.exe) (on the file's page, press the download button).
+1. Download [`EsyType_0.6.0_x64-setup.exe`](download/EsyType_0.6.0_x64-setup.exe) (on the file's page, press the download button).
 2. Run it. The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**.
 3. EsyType installs for your Windows account only. No administrator rights are needed.
 4. On first start, EsyType asks you to pick a speech model and downloads it once. After that it works fully offline.
 
-SHA-256 of the installer: `31e78a47e16e827954913e94f9821fb7ac900ebcf8cfe9471e374ea7e69ad8d0`
+SHA-256 of the installer: `ad8daae486a1f0aade2cdea1b872517fb1b64b685e9802435e375b3329924622`
 
 To remove it: Windows Settings → Apps → EsyType → Uninstall. Tick "Also delete my settings, History, notes and downloaded speech models" if you want nothing left behind.
 
@@ -46,6 +46,7 @@ EsyType lives in the system tray and can start with Windows. English by default;
 | **Light, dark or follow Windows** (0.4.0) | Settings > General. Dialogs and notifications are frosted glass while Windows' Transparency effects are on. Every text meets WCAG AA contrast in both themes. |
 | **New look** (new in 0.5.0) | A sidebar, an Insights page (words per day, streaks, time saved), redesigned History, Dictionary, Snippets, Style and Scratchpad pages, Settings as a panel, a frosted recording pill and a ten-step first-run setup. |
 | **One-key push to talk** (new in 0.5.0) | Hold Right Ctrl, Right Alt or Right Shift to dictate; tap twice for hands-free. Settings > Shortcuts. Optional start and stop sounds, and a maximum recording length. |
+| **EsyMeet: meetings** (new in 0.6.0) | Transcribes a meeting on your PC: your microphone as You and what your PC plays as Others, saved line by line. When Teams, Zoom, Meet in a browser or another meeting app starts using the microphone, EsyType offers to start (Settings > Meetings); it never records by itself. Dictation always goes first. Echo from your speakers is skipped, and no meeting audio is kept. |
 | **Speech models** | Tiny (low-resource PCs), Base (balanced, the default) or Small (most accurate). EsyType says which ones fit your PC. Runs on an ordinary CPU; no graphics card needed. |
 
 <table>
@@ -61,7 +62,7 @@ EsyType lives in the system tray and can start with Windows. English by default;
 
 ## Privacy
 
-- Audio and text **never leave your PC**. No account, no telemetry, no cloud transcription.
+- Audio and text **never leave your PC**, meetings included: a meeting's audio is deleted as soon as it is transcribed. No account, no telemetry, no cloud transcription.
 - The only internet use is the one-time download of the speech model you pick, from the whisper.cpp project's files on Hugging Face (a pinned version).
 - Your data lives in `%LOCALAPPDATA%\EsyAI\EsyType`: settings, History, Dictionary, Snippets and notes. You can export it, back it up or delete it at any time.
 
@@ -80,7 +81,7 @@ Full records: [docs/testing/2026-11-22-product-names.md](docs/testing/2026-11-22
 
 ## Project status
 
-Version **0.5.1**. Dictation, the new design with Insights, one-key push to talk, light and dark themes, Clean mode, Dictionary, built-in product names, Snippets, Styles, Undo, History, Scratchpad, backup and the Windows installer are done and pass automated tests. Next: recognition accuracy on real voices, then optional AI enhancement (see [ROADMAP.md](ROADMAP.md)). Exactly what exists: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+Version **0.6.0**. Dictation, EsyMeet meeting transcription, the new design with Insights, one-key push to talk, light and dark themes, Clean mode, Dictionary, built-in product names, Snippets, Styles, Undo, History, Scratchpad, backup and the Windows installer are done and pass automated tests. Next: recognition accuracy on real voices, then optional AI enhancement (see [ROADMAP.md](ROADMAP.md)). Exactly what exists: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Documents
 

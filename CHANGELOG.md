@@ -4,7 +4,15 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
-### 2026-12-01: EsyMeet 9.3, echo check and side names (test build, not released)
+## 0.6.0 (2026-12-01)
+
+EsyMeet, meeting transcription on this PC (milestones 8.0 to 9.3): meeting detection, the session, background transcription with dictation first, saved transcripts with crash recovery, the echo check and side names. Nothing leaves the PC and no meeting audio is kept.
+
+- **Installed on the owner's PC** over 0.5.1 after a checked backup (`D:\EsyAI\EsyType\backups\before-0.6.0 2026-12-01 2320`): database updated in place from v9 to v11 (integrity ok), 23 dictations kept, settings byte-for-byte unchanged, start with Windows kept.
+- **Download:** `download/EsyType_0.6.0_x64-setup.exe`, SHA-256 `ad8daae486a1f0aade2cdea1b872517fb1b64b685e9802435e375b3329924622`.
+- **Not yet tried on real calls:** the owner's real Teams, Zoom or browser call, the microphone-switch check and a real-room echo check are still open.
+
+### 2026-12-01: EsyMeet 9.3, echo check and side names
 
 - **Echo skipped:** without headphones the microphone hears the speakers. A microphone piece whose loudness follows the PC sound's (within 0.5 s) is echo and is not transcribed. The page says how many pieces were skipped and recommends headphones.
 - **Names:** Settings > Meetings > *Names in transcripts* renames "You" and "Others", on every meeting's transcript.
@@ -15,7 +23,7 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
   - Affected suites passed.
 - Record: `docs/testing/2026-12-01-esymeet-9.3-echo-and-names.md`.
 
-### 2026-12-01: EsyMeet 9.2, saved transcripts and crash recovery (test build, not released)
+### 2026-12-01: EsyMeet 9.2, saved transcripts and crash recovery
 
 - **Saved as it goes:** each transcript line is saved as soon as it is transcribed (database v11, `meeting_lines`). Past meetings open their transcript from Recent meetings.
 - **No audio kept:** each 30 s audio file is deleted as soon as everything in it is transcribed, and the rest at Stop.
@@ -26,7 +34,7 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
   - Affected suites passed.
 - Record: `docs/testing/2026-12-01-esymeet-9.2-saving.md`.
 
-### 2026-12-01: EsyMeet 9.1, meeting transcription with dictation first (test build, not released)
+### 2026-12-01: EsyMeet 9.1, meeting transcription with dictation first
 
 - **Pieces:** each side of a meeting is cut into pieces at natural pauses (at most 15 s, with a 1 s overlap and the repeated words removed) and transcribed in the background. Lines appear live on the EsyMeet page.
 - **Dictation first:** a dictation always goes before meeting pieces, and a piece in progress is stopped for it and redone.
@@ -40,7 +48,7 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 - **Not saved after Stop yet:** that's 9.2.
 - Record: `docs/testing/2026-12-01-esymeet-9.1-transcription.md`.
 
-### 2026-11-25: EsyMeet 8.3, the meeting session (test build, not released)
+### 2026-11-25: EsyMeet 8.3, the meeting session
 
 - **The EsyMeet page:** Start transcription, then a timer, level meters for You and Others, Pause/Resume and Stop, and Recent meetings (with "Interrupted" where a session was cut off). The sidebar no longer says "Soon".
 - **Where a session starts:** the page, the "Meeting detected" prompt, or the tray. The tray offers Stop during a session and keeps its recording icon.
@@ -50,7 +58,7 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 - **Tests:** unit 72/72; new session suite 21/21; full regression passed.
 - Record: `docs/testing/2026-11-25-esymeet-8.3-session.md`.
 
-### 2026-11-25: EsyMeet 8.2, meeting detection and the "Meeting detected" prompt (test build; released with 8.3)
+### 2026-11-25: EsyMeet 8.2, meeting detection and the "Meeting detected" prompt
 
 - **When it prompts:** a meeting app or browser that holds the microphone for 5 s gets a capsule prompt at the top of the screen, "Meeting detected · <app>", with Start transcription and Not now. It never records by itself and never takes the keyboard.
 - **The rules:**
