@@ -13,11 +13,12 @@ import { CleanCard, Home, TextMode } from "./home";
 import { InsightsPage } from "./insights";
 import { loadMemory, remember, remembered, Banner, DialogHost, Empty, focusField, Icon, ToastHost, toastError, useDialogOpen, type IconName } from "./ui";
 import "./styles.css";
+import { MeetPage } from "./meet";
 
 type Page = "dictation" | "meet" | "insights" | "history" | "dictionary" | "snippets" | "style" | "scratchpad";
 const PAGES: { id: Page; name: string; icon: IconName; lead: string; words?: true; soon?: true }[] = [
   { id: "dictation", name: "Dictation", icon: "dictation", lead: "" },
-  { id: "meet", name: "EsyMeet", icon: "meet", lead: "Live transcription of your meetings, on this PC.", soon: true },
+  { id: "meet", name: "EsyMeet", icon: "meet", lead: "Transcription of your meetings, on this PC." },
   { id: "insights", name: "Insights", icon: "insights", lead: "Your own numbers, worked out on this PC. They stay even when History is off or trimmed." },
   { id: "history", name: "History", icon: "history", lead: "Your dictations, kept on this PC only, for as long as you choose.", words: true },
   { id: "dictionary", name: "Dictionary", icon: "dictionary", lead: "Names and terms spelled your way, every time they are heard.", words: true },
@@ -61,15 +62,6 @@ function Sidebar({ page, setPage, status, engine, openSettings }: { page: Page; 
         </span>
       </button>
     </aside>
-  );
-}
-
-/** EsyMeet is not built yet (plan Phases 8-10). */
-function Meet() {
-  return (
-    <section className="panel">
-      <Empty icon="meet" title="EsyMeet is coming" text="Live transcription of your meetings, worked out on this PC like your dictation. It isn’t built yet." />
-    </section>
   );
 }
 
@@ -202,7 +194,7 @@ function App() {
               </header>
             )}
             {page === "dictation" ? <Home status={status} engine={engine} openSettings={(at) => openSettings(at)} go={setPage} />
-              : page === "meet" ? <Meet />
+              : page === "meet" ? <MeetPage />
               : page === "insights" ? <InsightsPage settings={status.settings} save={save} />
               : page === "history" ? <HistoryPage settings={status.settings} {...db} openPrivacy={() => openSettings("privacy")}
                 tryIt={() => { setPage("scratchpad"); focusField("note-text"); }} />

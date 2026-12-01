@@ -14,20 +14,27 @@
 //!   so a live reader of the file always sees both sources advance.
 //! - The cpal callbacks only copy samples into a channel; resampling and writing happen on one writer thread per source.
 //!
-//! Not yet part of the app: used by `bench/meet-capture` until it is integrated (plan 8.3).
+//! - **Pieces** (in the app, plan 8.3): each source's file is cut every `piece_secs` into `<src>-00000.f32`,
+//!   `<src>-00001.f32`, …, each exactly that long except the last, so piece N starts at N × piece_secs on the timeline.
+//!   The probe (`bench/meet-capture`) writes one file per source instead.
+//! - **Bounded queue:** a callback never waits. If a writer falls more than `QUEUE` chunks behind (a stalled disk),
+//!   new chunks are dropped and counted (`dropped`), so memory cannot grow.
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const RATE: f64 = 16000.0;
 /// A source this far behind the clock gets silence up to it (loopback is silent while nothing plays).
 const PAD_AFTER: f64 = 0.1;
+/// How often the default devices are compared with the open ones. Stream errors are checked every 100 ms.
 const CHECK: Duration = Duration::from_secs(2);
+/// Chunks waiting per source (about 10 ms each, so about 40 s of audio) before new ones are dropped.
+const QUEUE: usize = 4000;
 /// While a source sends nothing, its file is kept this close behind the clock with silence. Chunks arrive 10-30 ms
 /// after their audio, so they still land where they belong.
 const KEEP_UP: Duration = Duration::from_millis(500);
@@ -61,6 +68,8 @@ pub struct Stats {
     pub reopens: u32,
     /// Discontinuities Windows flagged in the data (some samples may be missing); the stream carries on.
     pub xruns: u32,
+    /// Chunks dropped because the writer was more than `QUEUE` chunks behind. Expected 0.
+    pub dropped: u32,
     /// Chunks whose place on the timeline was already filled (the file was more than `PAD_AFTER` past it, which
     /// needs a chunk to arrive more than `KEEP_UP` late): appended, so they sit later than they were heard. Expected 0.
     pub late: u32,
@@ -77,7 +86,6 @@ pub struct Capture {
     thread: Option<std::thread::JoinHandle<()>>,
     stats: Arc<Mutex<[Stats; 2]>>,
     pub start: Instant,
-    pub dir: PathBuf,
 }
 
 impl Capture {
@@ -94,18 +102,19 @@ impl Capture {
     }
 }
 
-/// Starts capturing into `dir` (`mic.f32`, `system.f32`). `mic`: a device name, or None for the Windows default.
+/// Starts capturing into `dir`. `mic`: a device name, or None for the Windows default. `piece_secs`: cut each source
+/// into pieces of that length (`mic-00000.f32`, …), or None for one file per source (`mic.f32`, `system.f32`).
 /// Fails only if neither source can be opened.
-pub fn start(dir: &Path, mic: Option<String>) -> Result<Capture, String> {
+pub fn start(dir: &Path, mic: Option<String>, piece_secs: Option<u32>) -> Result<Capture, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let start = Instant::now();
     let stop = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Mutex::new([Stats::default(), Stats::default()]));
     let (ready_tx, ready_rx) = mpsc::channel::<bool>();
     let (s2, st2, d2) = (stop.clone(), stats.clone(), dir.to_path_buf());
-    let thread = std::thread::spawn(move || run(&d2, mic, start, s2, st2, ready_tx));
+    let thread = std::thread::spawn(move || run(&d2, mic, piece_secs, start, s2, st2, ready_tx));
     match ready_rx.recv() {
-        Ok(true) => Ok(Capture { stop, thread: Some(thread), stats, start, dir: dir.to_path_buf() }),
+        Ok(true) => Ok(Capture { stop, thread: Some(thread), stats, start }),
         _ => {
             let _ = thread.join();
             Err("Neither the microphone nor the PC's sound could be opened.".into())
@@ -116,6 +125,13 @@ pub fn start(dir: &Path, mic: Option<String>) -> Result<Capture, String> {
 /// A chunk from a callback: mono samples, the device rate (0: none, a padding or end marker), and when its first
 /// sample was captured.
 type Chunk = (Vec<f32>, u32, Instant);
+
+/// Counted by a source's callbacks, across reopens.
+#[derive(Default)]
+struct Counters {
+    xruns: AtomicU32,
+    dropped: AtomicU32,
+}
 
 /// An open source: its stream lives on its own holder thread (see `open`); dropping this closes it.
 struct Open {
@@ -137,16 +153,16 @@ impl Drop for Open {
 
 /// The capture thread: watches the devices and decides when to reopen. Each stream lives on its own holder thread
 /// (cpal streams stay on the thread that made them; see `open`).
-fn run(dir: &Path, mic: Option<String>, start: Instant, stop: Arc<AtomicBool>, stats: Arc<Mutex<[Stats; 2]>>, ready: Sender<bool>) {
+fn run(dir: &Path, mic: Option<String>, piece_secs: Option<u32>, start: Instant, stop: Arc<AtomicBool>, stats: Arc<Mutex<[Stats; 2]>>, ready: Sender<bool>) {
     let mut writers = Vec::new();
     let mut opens: [Option<Open>; 2] = [None, None];
     let mut senders = Vec::new();
-    let xruns = [Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0))]; // per source, across reopens
+    let xruns = [Arc::new(Counters::default()), Arc::new(Counters::default())]; // per source, across reopens
     for src in [Source::Mic, Source::System] {
-        let (tx, rx) = mpsc::channel::<Chunk>();
+        let (tx, rx) = mpsc::sync_channel::<Chunk>(QUEUE);
         senders.push(tx);
-        let (path, st) = (dir.join(format!("{}.f32", src.name())), stats.clone());
-        writers.push(std::thread::spawn(move || write(src, rx, &path, start, st)));
+        let (out, st) = (Pieces::new(dir, src, piece_secs), stats.clone());
+        writers.push(std::thread::spawn(move || write(src, rx, out, start, st)));
     }
     let note = |i: usize, what: String| {
         let mut s = stats.lock().unwrap();
@@ -170,24 +186,28 @@ fn run(dir: &Path, mic: Option<String>, start: Instant, stop: Arc<AtomicBool>, s
     let mut last_check = Instant::now();
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(100));
-        if last_check.elapsed() < CHECK {
-            continue;
+        // A stream error is acted on at once (a device unplugged); the default devices are compared every CHECK.
+        let devices = last_check.elapsed() >= CHECK;
+        if devices {
+            last_check = Instant::now();
         }
-        last_check = Instant::now();
         {
             let mut s = stats.lock().unwrap();
-            for (i, o) in opens.iter().enumerate() {
-                if o.is_some() {
-                    s[i].xruns = xruns[i].load(Ordering::Relaxed);
-                }
+            for i in 0..2 {
+                s[i].xruns = xruns[i].xruns.load(Ordering::Relaxed);
+                s[i].dropped = xruns[i].dropped.load(Ordering::Relaxed);
             }
         }
         for (i, src) in [Source::Mic, Source::System].into_iter().enumerate() {
-            let wanted = default_name(src, mic.as_deref());
-            let why = match &opens[i] {
-                None => wanted.as_ref().map(|_| "device available again".to_string()),
-                Some(o) if o.failed.lock().unwrap().is_some() => Some(format!("stream error ({})", o.failed.lock().unwrap().clone().unwrap_or_default())),
-                Some(o) if wanted.as_deref() != Some(o.device.as_str()) => Some(format!("default device is now {}", wanted.clone().unwrap_or_else(|| "none".into()))),
+            let failed = opens[i].as_ref().and_then(|o| o.failed.lock().unwrap().clone());
+            if failed.is_none() && !devices {
+                continue;
+            }
+            let wanted = if devices || failed.is_some() { default_name(src, mic.as_deref()) } else { None };
+            let why = match (&opens[i], failed) {
+                (Some(_), Some(e)) => Some(format!("stream error ({e})")),
+                (None, _) => wanted.as_ref().map(|_| "device available again".to_string()),
+                (Some(o), None) if wanted.as_deref() != Some(o.device.as_str()) => Some(format!("default device is now {}", wanted.clone().unwrap_or_else(|| "none".into()))),
                 _ => None,
             };
             if let Some(why) = why {
@@ -216,7 +236,8 @@ fn run(dir: &Path, mic: Option<String>, start: Instant, stop: Arc<AtomicBool>, s
     {
         let mut s = stats.lock().unwrap();
         for i in 0..2 {
-            s[i].xruns = xruns[i].load(Ordering::Relaxed);
+            s[i].xruns = xruns[i].xruns.load(Ordering::Relaxed);
+            s[i].dropped = xruns[i].dropped.load(Ordering::Relaxed);
         }
     }
     let end = Instant::now();
@@ -249,7 +270,7 @@ fn default_name(src: Source, mic: Option<&str>) -> Option<String> {
 /// Opens one source on a new holder thread, which keeps the stream until the `Open` is dropped, so every (re)open starts
 /// with clean per-thread COM state. (On its own this did not fix reopening after a device change; opening the real
 /// device does, see `open_here`.) The error names the step that failed and the device, for the events log.
-fn open(src: Source, mic: Option<&str>, tx: &Sender<Chunk>, xruns: &Arc<AtomicU32>, stats: &Arc<Mutex<[Stats; 2]>>, i: usize) -> Result<Open, String> {
+fn open(src: Source, mic: Option<&str>, tx: &SyncSender<Chunk>, xruns: &Arc<Counters>, stats: &Arc<Mutex<[Stats; 2]>>, i: usize) -> Result<Open, String> {
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(String, String), String>>();
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
     let failed = Arc::new(Mutex::new(None));
@@ -280,7 +301,7 @@ fn open(src: Source, mic: Option<&str>, tx: &Sender<Chunk>, xruns: &Arc<AtomicU3
 }
 
 /// Opens and starts the stream on the calling thread: (stream, device name, format text).
-fn open_here(src: Source, mic: Option<&str>, tx: &Sender<Chunk>, xruns: &Arc<AtomicU32>, failed: &Arc<Mutex<Option<String>>>) -> Result<(cpal::Stream, String, String), String> {
+fn open_here(src: Source, mic: Option<&str>, tx: &SyncSender<Chunk>, xruns: &Arc<Counters>, failed: &Arc<Mutex<Option<String>>>) -> Result<(cpal::Stream, String, String), String> {
     let host = cpal::default_host();
     // cpal's default device is a virtual one, activated by `ActivateAudioInterfaceAsync`. After Windows invalidates a
     // stream on it, that activation failed for the rest of the process ("Cannot change thread mode after it is set";
@@ -321,10 +342,11 @@ fn open_here(src: Source, mic: Option<&str>, tx: &Sender<Chunk>, xruns: &Arc<Ato
     Ok((stream, name, format))
 }
 
-fn build<T: SizedSample + Send + 'static>(device: &cpal::Device, cfg: cpal::StreamConfig, channels: usize, rate: u32, tx: Sender<Chunk>, failed: Arc<Mutex<Option<String>>>, xruns: Arc<AtomicU32>) -> Result<cpal::Stream, String>
+fn build<T: SizedSample + Send + 'static>(device: &cpal::Device, cfg: cpal::StreamConfig, channels: usize, rate: u32, tx: SyncSender<Chunk>, failed: Arc<Mutex<Option<String>>>, xruns: Arc<Counters>) -> Result<cpal::Stream, String>
 where
     f32: FromSample<T>,
 {
+    let xr = xruns.clone();
     device
         .build_input_stream(
             cfg,
@@ -333,12 +355,15 @@ where
                 // Windows' capture time of the first sample, as an age back from now (both on the performance counter).
                 let ts = info.timestamp();
                 let captured = Instant::now().checked_sub(ts.callback.duration_since(ts.capture)).unwrap_or_else(Instant::now);
-                let _ = tx.send((mono, rate, captured));
+                // Never wait in the audio callback: a full queue drops the chunk, and it is counted.
+                if tx.try_send((mono, rate, captured)).is_err() {
+                    xruns.dropped.fetch_add(1, Ordering::Relaxed);
+                }
             },
             // An overrun, or Windows moving the stream to another device by itself, does not stop the stream.
             move |e: cpal::Error| match e.kind() {
                 cpal::ErrorKind::Xrun | cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied => {
-                    xruns.fetch_add(1, Ordering::Relaxed);
+                    xr.xruns.fetch_add(1, Ordering::Relaxed);
                 }
                 _ => *failed.lock().unwrap() = Some(e.to_string()),
             },
@@ -348,10 +373,8 @@ where
 }
 
 /// One source's writer: resamples to 16 kHz, pads from the clock, appends to the file.
-fn write(src: Source, rx: Receiver<Chunk>, path: &Path, start: Instant, stats: Arc<Mutex<[Stats; 2]>>) {
+fn write(src: Source, rx: Receiver<Chunk>, mut out: Pieces, start: Instant, stats: Arc<Mutex<[Stats; 2]>>) {
     let i = src as usize;
-    let Ok(file) = std::fs::File::create(path) else { return };
-    let mut out = std::io::BufWriter::with_capacity(64 * 1024, file);
     let mut rs: Option<(u32, Resampler)> = None;
     let (mut written, mut last_flush, mut reopens) = (0u64, Instant::now(), 0u32);
     loop {
@@ -377,11 +400,11 @@ fn write(src: Source, rx: Receiver<Chunk>, path: &Path, start: Instant, stats: A
             if src == Source::Mic && s[i].live && written > 0 && s[i].reopens == reopens {
                 s[i].gaps += 1;
             }
-            write_f32(&mut out, &vec![0.0; behind as usize]);
+            out.write(&vec![0.0; behind as usize]);
             written += behind as u64;
             s[i].padded += behind as u64;
         }
-        write_f32(&mut out, &samples);
+        out.write(&samples);
         written += samples.len() as u64;
         s[i].samples = written;
         reopens = s[i].reopens;
@@ -397,9 +420,59 @@ fn write(src: Source, rx: Receiver<Chunk>, path: &Path, start: Instant, stats: A
     let _ = out.flush();
 }
 
-fn write_f32(out: &mut impl Write, v: &[f32]) {
-    let bytes: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
-    let _ = out.write_all(&bytes);
+/// A source's output: one file, or pieces of a fixed length on the shared timeline.
+struct Pieces {
+    dir: PathBuf,
+    src: Source,
+    /// Samples per piece; None: one file.
+    len: Option<u64>,
+    index: u64,
+    in_piece: u64,
+    out: Option<std::io::BufWriter<std::fs::File>>,
+}
+
+impl Pieces {
+    fn new(dir: &Path, src: Source, piece_secs: Option<u32>) -> Self {
+        Pieces { dir: dir.to_path_buf(), src, len: piece_secs.map(|s| s as u64 * RATE as u64), index: 0, in_piece: 0, out: None }
+    }
+
+    /// The file sample `index` × piece length starts: `<src>-<index>.f32`, or `<src>.f32` without pieces.
+    pub fn name(src: Source, piece: Option<u64>) -> String {
+        match piece {
+            Some(i) => format!("{}-{i:05}.f32", src.name()),
+            None => format!("{}.f32", src.name()),
+        }
+    }
+
+    fn write(&mut self, mut v: &[f32]) {
+        while !v.is_empty() {
+            if self.out.is_none() {
+                let name = Self::name(self.src, self.len.map(|_| self.index));
+                self.out = std::fs::File::create(self.dir.join(name)).ok().map(|f| std::io::BufWriter::with_capacity(64 * 1024, f));
+                self.in_piece = 0;
+            }
+            let room = self.len.map_or(v.len() as u64, |l| l - self.in_piece) as usize;
+            let (now, rest) = v.split_at(room.min(v.len()));
+            if let Some(o) = self.out.as_mut() {
+                let bytes: Vec<u8> = now.iter().flat_map(|x| x.to_le_bytes()).collect();
+                let _ = o.write_all(&bytes);
+            }
+            self.in_piece += now.len() as u64;
+            v = rest;
+            if self.len.is_some_and(|l| self.in_piece >= l) {
+                if let Some(mut o) = self.out.take() {
+                    let _ = o.flush(); // a finished piece is complete on disk
+                }
+                self.index += 1;
+            }
+        }
+    }
+
+    fn flush(&mut self) {
+        if let Some(o) = self.out.as_mut() {
+            let _ = o.flush();
+        }
+    }
 }
 
 /// Box-filter downsampling to 16 kHz that carries its position across chunks, so chunk edges add no drift.
@@ -435,6 +508,25 @@ impl Resampler {
 #[cfg(test)]
 mod tests {
     use super::Resampler;
+    #[test]
+    fn pieces_are_cut_on_the_timeline() {
+        let dir = std::env::temp_dir().join(format!("esytype-pieces-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut p = super::Pieces::new(&dir, super::Source::Mic, Some(1)); // 1 s = 16000 samples
+        for len in [10_000, 10_000, 20_000, 3_000] {
+            p.write(&vec![0.25; len]);
+        }
+        p.flush();
+        let size = |n: &str| std::fs::metadata(dir.join(n)).map(|m| m.len() / 4).unwrap_or(0);
+        assert_eq!((size("mic-00000.f32"), size("mic-00001.f32"), size("mic-00002.f32")), (16_000, 16_000, 11_000));
+        let mut one = super::Pieces::new(&dir, super::Source::System, None);
+        one.write(&vec![0.5; 40_000]);
+        one.flush();
+        assert_eq!(size("system.f32"), 40_000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn resampler_keeps_length_across_chunks() {
         // 44.1 kHz in uneven chunks: one second in gives one second out (within a sample), and DC stays DC

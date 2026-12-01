@@ -126,6 +126,8 @@ try {
   $root = Get-AppWindow $app.Id 'EsyType'
   $page = (Find-All $root $CT::Text | ForEach-Object { $_.Current.Name }) -join ' '
   Check '... and opens the EsyMeet page' ($page -match 'EsyMeet') ''
+  Check '... and starts a session (8.3)' ([bool](Find-El $root 'Stop' $CT::Button -Tries 10)) ''
+  Invoke-El (Find-El $root 'Stop' $CT::Button); Start-Sleep 1   # no prompts while a session is open: end it
   try { $root.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() } catch {}   # closing hides it to the tray
   Start-Sleep 1
   # 7. An unanswered prompt fades after 30 s

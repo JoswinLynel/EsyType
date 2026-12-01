@@ -38,7 +38,7 @@ try {
   # 1. By mouse
   foreach ($p in $pages.Keys) { Invoke-El (Find-El $root $p $CT::Button); Start-Sleep 0.8; Check "Sidebar opens $p" (OnPage $p) '' }
   Invoke-El (Find-El $root 'EsyMeet*' $CT::Button -Like); Start-Sleep 0.8
-  Check 'Sidebar opens EsyMeet, marked Soon, saying it is not built yet' ([bool](Find-El $root 'EsyMeet is coming' $CT::Text) -and [bool](Find-El $root '*Soon*' -Like)) ''
+  Check 'Sidebar opens EsyMeet, with Start transcription' ([bool](Find-El $root 'Start transcription' $CT::Button) -and -not (Find-El $root '*Soon*' -Like -Tries 2)) ''   # 8.3: EsyMeet records; no longer marked Soon
   # 2. By keyboard: from Dictation, Down moves to the next item, Enter opens it
   Invoke-El (Find-El $root 'Dictation' $CT::Button); Start-Sleep 0.8
   Front; (Find-El $root 'Dictation' $CT::Button).SetFocus(); Start-Sleep 0.3

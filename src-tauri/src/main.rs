@@ -9,6 +9,7 @@ macro_rules! trace {
 }
 
 mod audio;
+mod capture;
 mod sound;
 mod keyhook;
 mod meeting_detect;
@@ -94,6 +95,10 @@ struct Shared {
     /// EsyMeet (plan 8.2): the meeting detector and what the prompt shows.
     meet: Mutex<MeetPrompt>,
     tray_meet: Mutex<Option<tauri::menu::MenuItem<tauri::Wry>>>,
+    /// EsyMeet (plan 8.3): the meeting session, if one is open (recording or paused).
+    session: Mutex<Option<Session>>,
+    /// A session is open: the tray keeps its recording icon through dictations in between.
+    meeting_live: AtomicBool,
 }
 
 /// The "Meeting detected" prompt: the rules, the app it is showing for (None: hidden), a counter so an old fade timer
@@ -137,7 +142,7 @@ fn set_tray(app: &AppHandle, state: &str) {
     if std::env::var_os("ESYTYPE_TEST_NO_TRAY").is_some() {
         return; // timing comparisons: the dictation path without the tray change
     }
-    let rec = tray_recording(state);
+    let rec = tray_recording(state) || app.state::<Shared>().meeting_live.load(Ordering::SeqCst);
     if app.state::<Shared>().tray_recording.swap(rec, Ordering::SeqCst) == rec {
         return;
     }
@@ -387,10 +392,19 @@ fn watch_meetings(app: &AppHandle) {
     let test_exe = std::env::var("ESYTYPE_TEST_MEET_EXE").ok();
     #[cfg(not(feature = "e2e"))]
     let test_exe: Option<String> = None;
+    let mut last_save = Instant::now();
     std::thread::spawn(move || loop {
+        let in_session = app.state::<Shared>().session.lock().unwrap().is_some();
+        if in_session && last_save.elapsed() >= MEET_SAVE {
+            last_save = Instant::now();
+            let progress = app.state::<Shared>().session.lock().unwrap().as_ref().filter(|s| s.capture.is_some()).map(|s| (s.id, s.elapsed().as_millis() as i64));
+            if let Some((id, ms)) = progress {
+                let _ = with_history(&app, |h| h.meeting_progress(id, "recording", ms));
+            }
+        }
         let (enabled, off) = {
             let s = app.state::<Shared>().settings.lock().unwrap().clone();
-            (s.meet_detect, s.meet_off)
+            (s.meet_detect && !in_session, s.meet_off) // no prompt while a meeting is already being transcribed
         };
         // Nothing is read while detection is off; an open prompt still goes.
         let active = if enabled { meeting_detect::read_active(test_exe.as_deref()) } else { Vec::new() };
@@ -423,7 +437,7 @@ fn watch_meetings(app: &AppHandle) {
                 }
             }
         }
-        let on = m.detector.in_meeting(enabled, &off).is_some();
+        let on = in_session || m.detector.in_meeting(enabled, &off).is_some();
         if on != m.tray_on {
             m.tray_on = on;
             if let Some(item) = shared.tray_meet.lock().unwrap().as_ref() {
@@ -447,17 +461,195 @@ fn meet_answer(app: AppHandle, start: bool) {
     }
     show_prompt(&app, None);
     if start {
-        meet_start(&app);
+        let name = {
+            let shared = app.state::<Shared>();
+            let m = shared.meet.lock().unwrap();
+            m.detector.in_meeting(true, &[]).and_then(|k| meeting_detect::APPS.iter().find(|a| a.0 == k)).map(|a| a.1.to_string())
+        };
+        if let Err(e) = meet_start(&app, name.as_deref()) {
+            eprintln!("meeting: {e}");
+        }
+        show_main(&app);
+        let _ = app.emit_to("main", "open-tab", "meet");
     }
 }
 
-/// Start transcription, from the prompt or the tray: opens EsyMeet. The recording session itself is milestone 8.3,
-/// which listens for "meet-start".
-fn meet_start(app: &AppHandle) {
-    show_main(app);
-    let _ = app.emit_to("main", "open-tab", "meet");
-    let _ = app.emit("meet-start", ());
+/// The tray's meeting item: Start meeting transcription, or Stop while a session is open.
+fn meet_tray(app: &AppHandle) {
+    if app.state::<Shared>().session.lock().unwrap().is_some() {
+        let _ = meet_stop(app.clone());
+    } else {
+        meet_answer(app.clone(), true);
+    }
 }
+
+// ---------- EsyMeet: the recording session (plan 8.3) ----------
+
+/// Seconds per temporary audio piece (8.1 report). In 8.3 nothing is transcribed yet, so every piece is deleted when
+/// the session ends; from 9.2 each piece goes once its text is saved. No meeting audio is kept.
+const MEET_PIECE_SECS: u32 = 30;
+
+/// An open meeting session. `capture` is None while paused; each resume records a new part (its own folder).
+struct Session {
+    id: i64,
+    app: Option<String>,
+    capture: Option<capture::Capture>,
+    part: u32,
+    /// Time recorded by the parts already stopped.
+    recorded: Duration,
+}
+
+impl Session {
+    fn elapsed(&self) -> Duration {
+        self.recorded + self.capture.as_ref().map_or(Duration::ZERO, |c| c.start.elapsed())
+    }
+}
+
+/// Where sessions keep their temporary audio pieces (deleted when the session ends, and at start-up after a crash).
+fn meeting_audio_dir() -> std::path::PathBuf {
+    settings::data_dir().join("meeting-audio")
+}
+
+fn record_part(app: &AppHandle, id: i64, part: u32) -> Result<capture::Capture, String> {
+    let mic = app.state::<Shared>().settings.lock().unwrap().mic.clone();
+    capture::start(&meeting_audio_dir().join(id.to_string()).join(format!("part-{part}")), mic, Some(MEET_PIECE_SECS))
+}
+
+/// Starts a meeting session: a row in the meetings table, and the capture of your microphone and the PC's sound. If a
+/// session is already open, nothing changes.
+fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let mut session = shared.session.lock().unwrap();
+    if session.is_some() {
+        return Ok(());
+    }
+    let title = match app_name {
+        Some(n) => format!("{n} meeting"),
+        None => "Meeting".to_string(),
+    };
+    let id = with_history(app, |h| h.meeting_start(&title, app_name))?;
+    let capture = match record_part(app, id, 0) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = with_history(app, |h| h.meeting_finish(id, 0));
+            return Err(e);
+        }
+    };
+    trace!("meeting started");
+    *session = Some(Session { id, app: app_name.map(str::to_string), capture: Some(capture), part: 0, recorded: Duration::ZERO });
+    drop(session);
+    shared.meeting_live.store(true, Ordering::SeqCst);
+    set_tray(app, "hidden");
+    meet_tray_text(app, true);
+    let _ = app.emit("meet-state", ());
+    Ok(())
+}
+
+fn meet_tray_text(app: &AppHandle, open: bool) {
+    if let Some(item) = app.state::<Shared>().tray_meet.lock().unwrap().as_ref() {
+        let _ = item.set_text(if open { "Stop meeting transcription" } else { "Start meeting transcription" });
+        if open {
+            let _ = item.set_enabled(true);
+        }
+    }
+}
+
+/// The EsyMeet page's Start (no meeting app needed).
+#[tauri::command]
+fn meet_session_start(app: AppHandle) -> Result<(), String> {
+    meet_start(&app, None)
+}
+
+/// Pause: the capture stops (nothing is heard or recorded) until Resume.
+#[tauri::command]
+fn meet_pause(app: AppHandle) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let mut guard = shared.session.lock().unwrap();
+    let s = guard.as_mut().ok_or("No meeting is being transcribed.")?;
+    if let Some(c) = s.capture.take() {
+        s.recorded += c.start.elapsed();
+        c.stop();
+    }
+    let (id, ms) = (s.id, s.recorded.as_millis() as i64);
+    drop(guard);
+    with_history(&app, |h| h.meeting_progress(id, "paused", ms))?;
+    let _ = app.emit("meet-state", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn meet_resume(app: AppHandle) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let mut guard = shared.session.lock().unwrap();
+    let s = guard.as_mut().ok_or("No meeting is being transcribed.")?;
+    if s.capture.is_none() {
+        s.part += 1;
+        s.capture = Some(record_part(&app, s.id, s.part)?);
+    }
+    let (id, ms) = (s.id, s.recorded.as_millis() as i64);
+    drop(guard);
+    with_history(&app, |h| h.meeting_progress(id, "recording", ms))?;
+    let _ = app.emit("meet-state", ());
+    Ok(())
+}
+
+/// Stop: the capture ends, the session is saved with its length, and its temporary audio is deleted.
+#[tauri::command]
+fn meet_stop(app: AppHandle) -> Result<(), String> {
+    let shared = app.state::<Shared>();
+    let Some(s) = shared.session.lock().unwrap().take() else { return Ok(()) };
+    let ms = s.elapsed().as_millis() as i64;
+    if let Some(c) = s.capture {
+        c.stop();
+    }
+    let result = with_history(&app, |h| h.meeting_finish(s.id, ms));
+    let _ = std::fs::remove_dir_all(meeting_audio_dir().join(s.id.to_string()));
+    trace!("meeting stopped");
+    shared.meeting_live.store(false, Ordering::SeqCst);
+    set_tray(&app, "hidden");
+    meet_tray_text(&app, false);
+    let _ = app.emit("meet-state", ());
+    result
+}
+
+/// The EsyMeet page's live view: status, time recorded, and per source its device, level and whether it is live.
+#[tauri::command]
+fn meet_state(app: AppHandle) -> serde_json::Value {
+    let shared = app.state::<Shared>();
+    let guard = shared.session.lock().unwrap();
+    let Some(s) = guard.as_ref() else { return json!({ "status": "idle" }) };
+    let st = s.capture.as_ref().map(|c| c.stats());
+    let src = |i: usize| match &st {
+        Some(st) => json!({ "device": st[i].device, "level": st[i].level, "live": st[i].live, "note": st[i].events.last().cloned() }),
+        None => json!({ "device": null, "level": 0.0, "live": false, "note": null }),
+    };
+    json!({
+        "status": if s.capture.is_some() { "recording" } else { "paused" },
+        "id": s.id, "app": s.app, "elapsed_ms": s.elapsed().as_millis() as u64,
+        "you": src(0), "others": src(1),
+    })
+}
+
+/// The EsyMeet page: the latest sessions.
+#[tauri::command]
+fn meet_list(app: AppHandle) -> Result<Vec<history::Meeting>, String> {
+    with_history(&app, |h| h.meetings_recent(50))
+}
+
+/// At start-up, as soon as the database is open: sessions cut off by a crash or a forced close are marked interrupted
+/// (with the time last saved, at most MEET_SAVE old), and any temporary meeting audio left behind is deleted (nothing
+/// is transcribed yet, so there is nothing to recover from it in 8.3).
+fn recover_meetings(h: &history::History) {
+    if let Ok(ids) = h.meetings_interrupted() {
+        if !ids.is_empty() {
+            trace!("meetings interrupted: {}", ids.len());
+        }
+    }
+    let _ = std::fs::remove_dir_all(meeting_audio_dir());
+}
+
+/// How often a running session's time is saved, so a session cut off by a crash keeps about its real length.
+const MEET_SAVE: Duration = Duration::from_secs(10);
 
 /// Settings > Meetings: the meeting apps EsyType knows, as (key, name).
 #[tauri::command]
@@ -1476,7 +1668,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                 show_main(app);
                 let _ = app.emit_to("main", "open-tab", "settings");
             }
-            "meet-start" => meet_answer(app.clone(), true),
+            "meet-start" => meet_tray(app),
             "clean" => {
                 let s = app.state::<Shared>();
                 let mut new = s.settings.lock().unwrap().clone();
@@ -2130,6 +2322,7 @@ fn main() {
     let (history, history_error) = match history::History::open(&history::db_path()) {
         Ok(h) => {
             let _ = h.purge(settings.history_retention_days);
+            recover_meetings(&h); // before any window can ask for the meeting list
             (Some(h), None)
         }
         Err(e) => {
@@ -2179,6 +2372,8 @@ fn main() {
             pill_gen: AtomicU64::new(0),
             meet: Mutex::new(MeetPrompt::default()),
             tray_meet: Mutex::new(None),
+            session: Mutex::new(None),
+            meeting_live: AtomicBool::new(false),
         })
         .setup(move |app| {
             let theme = app.state::<Shared>().settings.lock().unwrap().theme.clone();
@@ -2221,7 +2416,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, meet_state, meet_list,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");

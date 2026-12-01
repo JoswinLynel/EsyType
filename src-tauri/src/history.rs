@@ -99,6 +99,18 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE dictionary ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;
     ALTER TABLE snippets ADD COLUMN category TEXT;
     ALTER TABLE snippets ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;",
+    // v10: EsyMeet sessions (plan 8.3): one row per meeting transcription; no audio. status: recording, paused, done,
+    // interrupted (EsyType closed mid-meeting, found at the next start). duration_ms is time recorded, without pauses.
+    "CREATE TABLE meetings (
+        id          INTEGER PRIMARY KEY,
+        title       TEXT NOT NULL,
+        app         TEXT,
+        started_at  INTEGER NOT NULL,
+        ended_at    INTEGER,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        status      TEXT NOT NULL,
+        created_at  INTEGER NOT NULL
+    );",
 ];
 
 /// Kinds of app for Insights, by the program's file name only (never window titles or what was written). A browser is
@@ -128,6 +140,18 @@ pub fn latest_schema() -> i64 {
 #[cfg(test)]
 pub fn migration(i: usize) -> &'static str {
     MIGRATIONS[i]
+}
+
+/// An EsyMeet session (v10).
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Meeting {
+    pub id: i64,
+    pub title: String,
+    pub app: Option<String>,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub duration_ms: i64,
+    pub status: String,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -469,11 +493,59 @@ impl History {
     /// database file, its log or upgrade backups.
     pub fn clear_everything(&self) -> Result<(), String> {
         self.conn
-            .execute_batch("DELETE FROM transcripts; DELETE FROM dictionary; DELETE FROM snippets; DELETE FROM scratchpad_notes; DELETE FROM usage_days; DELETE FROM usage_apps; VACUUM;")
+            .execute_batch("DELETE FROM transcripts; DELETE FROM dictionary; DELETE FROM snippets; DELETE FROM scratchpad_notes; DELETE FROM usage_days; DELETE FROM usage_apps; DELETE FROM meetings; VACUUM;")
             .map_err(err)?;
         self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).map_err(err)?;
         remove_backups(&self.path);
         Ok(())
+    }
+
+    /// EsyMeet: a new session, recording now. Returns its id.
+    pub fn meeting_start(&self, title: &str, app: Option<&str>) -> Result<i64, String> {
+        let now = now_ms();
+        self.conn
+            .execute("INSERT INTO meetings (title, app, started_at, duration_ms, status, created_at) VALUES (?1, ?2, ?3, 0, 'recording', ?3)", params![title, app, now])
+            .map_err(err)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// EsyMeet: recording or paused, with the time recorded so far.
+    pub fn meeting_progress(&self, id: i64, status: &str, duration_ms: i64) -> Result<(), String> {
+        self.conn.execute("UPDATE meetings SET status = ?2, duration_ms = ?3 WHERE id = ?1", params![id, status, duration_ms]).map_err(err)?;
+        Ok(())
+    }
+
+    /// EsyMeet: Stop.
+    pub fn meeting_finish(&self, id: i64, duration_ms: i64) -> Result<(), String> {
+        self.conn
+            .execute("UPDATE meetings SET status = 'done', ended_at = ?2, duration_ms = ?3 WHERE id = ?1", params![id, now_ms(), duration_ms])
+            .map_err(err)?;
+        Ok(())
+    }
+
+    /// At start: sessions still recording or paused were cut off (EsyType closed or crashed). They are marked
+    /// interrupted, ending at the last time recorded. Returns their ids, so their temporary audio can be dealt with.
+    pub fn meetings_interrupted(&self) -> Result<Vec<i64>, String> {
+        let mut st = self.conn.prepare("SELECT id FROM meetings WHERE status IN ('recording', 'paused')").map_err(err)?;
+        let ids: Vec<i64> = st.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+        self.conn
+            .execute("UPDATE meetings SET status = 'interrupted', ended_at = started_at + duration_ms WHERE status IN ('recording', 'paused')", [])
+            .map_err(err)?;
+        Ok(ids)
+    }
+
+    /// EsyMeet: the latest sessions, newest first.
+    pub fn meetings_recent(&self, limit: i64) -> Result<Vec<Meeting>, String> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id, title, app, started_at, ended_at, duration_ms, status FROM meetings ORDER BY started_at DESC, id DESC LIMIT ?1")
+            .map_err(err)?;
+        let rows = st
+            .query_map(params![limit], |r| {
+                Ok(Meeting { id: r.get(0)?, title: r.get(1)?, app: r.get(2)?, started_at: r.get(3)?, ended_at: r.get(4)?, duration_ms: r.get(5)?, status: r.get(6)? })
+            })
+            .map_err(err)?;
+        rows.collect::<Result<_, _>>().map_err(err)
     }
 
     /// History as CSV or JSON: all entries, or those matching `query`. Returns the text and how many entries.
@@ -679,6 +751,21 @@ mod tests {
         let h = History::open(&p).unwrap();
         let v: i64 = h.conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
         assert_eq!(v, MIGRATIONS.len() as i64);
+        // EsyMeet sessions (v10): start, pause, stop; a session cut off is marked interrupted at the next start
+        let m = h.meeting_start("Zoom meeting", Some("Zoom")).unwrap();
+        h.meeting_progress(m, "paused", 61_000).unwrap();
+        h.meeting_finish(m, 125_000).unwrap();
+        let cut = h.meeting_start("Meeting", None).unwrap();
+        h.meeting_progress(cut, "recording", 30_000).unwrap();
+        assert_eq!(h.meetings_interrupted().unwrap(), vec![cut]);
+        assert!(h.meetings_interrupted().unwrap().is_empty(), "only once");
+        let list = h.meetings_recent(10).unwrap();
+        let get = |id: i64| list.iter().find(|x| x.id == id).unwrap().clone();
+        assert_eq!((get(m).status.as_str(), get(m).duration_ms, get(m).app.as_deref()), ("done", 125_000, Some("Zoom")));
+        assert!(get(m).ended_at.is_some());
+        assert_eq!((get(cut).status.as_str(), get(cut).ended_at), ("interrupted", Some(get(cut).started_at + 30_000)));
+        h.clear_everything().unwrap();
+        assert!(h.meetings_recent(10).unwrap().is_empty(), "Delete all data removes meetings");
         let id = h.add(Some("hello world"), "Hello world.", "verbatim", "base", 1200, 800, "pasted", Some("WINWORD.EXE")).unwrap();
         h.add(None, "Second note about 50% off", "verbatim", "base", 900, 700, "typed", None).unwrap();
         let (all, total) = h.list("", 50, 0).unwrap();

@@ -634,3 +634,16 @@ textarea.over { border-color: var(--et-red); }
 .meet-title { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; }
 .meet-note { font-size: 12px; font-weight: 400; color: var(--et-text-2); white-space: nowrap; }
 @media (forced-colors: active) { .meet-icon { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; } }
+
+/* EsyMeet page (plan 8.3): the session's state, time and a level meter per side */
+.meet-live-head { display: flex; align-items: center; gap: 10px; }
+.meet-clock { margin-left: auto; font: 600 22px var(--et-font-mono); font-variant-numeric: tabular-nums; }
+.meet-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 16px 0; }
+.meet-side { display: grid; gap: 6px; min-width: 0; }
+.meet-side-head { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+.meet-side-head .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meet-meter { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--et-text-1) 12%, transparent); overflow: hidden; }
+.meet-meter span { display: block; height: 100%; border-radius: 4px; background: var(--et-accent); transition: width 120ms linear; }
+.meet-warn { color: var(--et-amber-text, var(--et-text-2)); }
+@media (prefers-reduced-motion: reduce) { .meet-meter span { transition: none; } }
+@media (forced-colors: active) { .meet-meter { border: 1px solid CanvasText; } .meet-meter span { forced-color-adjust: none; background: Highlight; } }

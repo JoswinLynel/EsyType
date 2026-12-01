@@ -28,8 +28,8 @@ fn unix_ms() -> f64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_s
 fn esc(s: &str) -> String { s.replace('\\', "\\\\").replace('"', "\\\"") }
 
 fn json(s: &capture::Stats) -> String {
-    format!("{{\"device\":\"{}\",\"format\":\"{}\",\"seconds\":{:.3},\"padded_s\":{:.3},\"gaps\":{},\"reopens\":{},\"xruns\":{},\"late\":{},\"live\":{},\"level\":{:.4},\"events\":[{}]}}",
-        esc(&s.device), esc(&s.format), s.samples as f64 / capture::RATE, s.padded as f64 / capture::RATE, s.gaps, s.reopens, s.xruns, s.late, s.live, s.level,
+    format!("{{\"device\":\"{}\",\"format\":\"{}\",\"seconds\":{:.3},\"padded_s\":{:.3},\"gaps\":{},\"reopens\":{},\"xruns\":{},\"late\":{},\"dropped\":{},\"live\":{},\"level\":{:.4},\"events\":[{}]}}",
+        esc(&s.device), esc(&s.format), s.samples as f64 / capture::RATE, s.padded as f64 / capture::RATE, s.gaps, s.reopens, s.xruns, s.late, s.dropped, s.live, s.level,
         s.events.iter().map(|e| format!("\"{}\"", esc(e))).collect::<Vec<_>>().join(","))
 }
 
@@ -74,7 +74,7 @@ fn main() {
     assert!(a.len() >= 3, "usage: meet-capture <seconds> <dir> [--tones=<every s>]");
     let seconds: f64 = a[1].parse().expect("seconds");
     let before = unix_ms();
-    let cap = capture::start(std::path::Path::new(&a[2]), None).expect("start");
+    let cap = capture::start(std::path::Path::new(&a[2]), None, None).expect("start");
     let start_ms = (before + unix_ms()) / 2.0;
     println!("{{\"started\":true,\"start_unix_ms\":{start_ms:.1}}}");
     let every: Option<f64> = a.iter().find_map(|x| x.strip_prefix("--tones=")).and_then(|v| v.parse().ok());

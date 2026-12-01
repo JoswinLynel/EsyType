@@ -4,6 +4,16 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-11-25: EsyMeet 8.3, the meeting session (test build, not released)
+
+- **The EsyMeet page:** Start transcription, then a timer, level meters for You and Others, Pause/Resume and Stop, and Recent meetings (with "Interrupted" where a session was cut off). The sidebar no longer says "Soon".
+- **Where a session starts:** the page, the "Meeting detected" prompt, or the tray. The tray offers Stop during a session and keeps its recording icon.
+- **Audio:** 8.1's capture records both sides into temporary 30-second pieces, all deleted at Stop. No text yet (9.1–9.2), no audio kept.
+- **Capture changes from the 8.1 report:** a bounded queue, and stream errors acted on within 100 ms.
+- **Database v10:** a `meetings` table. The time recorded is saved every 10 s. After a crash, open sessions are marked interrupted as soon as the database opens, and leftover audio is deleted.
+- **Tests:** unit 72/72; new session suite 21/21; full regression passed.
+- Record: `docs/testing/2026-11-25-esymeet-8.3-session.md`.
+
 ### 2026-11-25: EsyMeet 8.2, meeting detection and the "Meeting detected" prompt (test build; released with 8.3)
 
 - **When it prompts:** a meeting app or browser that holds the microphone for 5 s gets a capsule prompt at the top of the screen, "Meeting detected · <app>", with Start transcription and Not now. It never records by itself and never takes the keyboard.
