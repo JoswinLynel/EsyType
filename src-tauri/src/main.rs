@@ -15,6 +15,7 @@ mod keyhook;
 mod meeting_detect;
 mod meet_segment;
 mod meet_echo;
+mod meet_text;
 mod clean;
 mod dictionary;
 mod vocabulary;
@@ -854,10 +855,52 @@ fn meet_lines(app: AppHandle, id: i64) -> Result<Vec<history::MeetingLine>, Stri
     with_history(&app, |h| h.meeting_lines(id))
 }
 
-/// The EsyMeet page: the latest sessions.
+/// The EsyMeet page's meeting history (phase 10): the latest meetings, or those whose title or transcript contains
+/// `query`. Expired meetings go first, as in History.
 #[tauri::command]
-fn meet_list(app: AppHandle) -> Result<Vec<history::Meeting>, String> {
-    with_history(&app, |h| h.meetings_recent(50))
+fn meet_list(app: AppHandle, query: Option<String>) -> Result<Vec<history::MeetingHit>, String> {
+    let days = app.state::<Shared>().settings.lock().unwrap().meet_retention_days;
+    with_history(&app, |h| {
+        h.meetings_purge(days)?;
+        h.meetings_search(query.as_deref().unwrap_or(""), 200)
+    })
+}
+
+/// A meeting's transcript as text: "txt", "md", "json" or "ai" (meet_text::render), with the sides named as set.
+fn meet_render(app: &AppHandle, id: i64, format: &str) -> Result<(history::Meeting, String), String> {
+    let (m, lines) = with_history(app, |h| Ok((h.meeting(id)?, h.meeting_lines(id)?)))?;
+    let st = app.state::<Shared>().settings.lock().unwrap().clone();
+    let names = meet_text::Names { you: Some(st.meet_you.trim()).filter(|s| !s.is_empty()).unwrap_or("You"), others: Some(st.meet_others.trim()).filter(|s| !s.is_empty()).unwrap_or("Others") };
+    let text = meet_text::render(&m, &lines, &names, &snippets::Clock::at(m.started_at).when(), format);
+    Ok((m, text))
+}
+
+/// Copy or Copy for AI ("ai") on a meeting: its transcript on the clipboard.
+#[tauri::command]
+fn meet_copy(app: AppHandle, id: i64, format: String) -> Result<(), String> {
+    insert::set_clipboard(&meet_render(&app, id, &format)?.1, false)
+}
+
+/// Export a meeting's transcript to Downloads as TXT, Markdown or JSON. Returns the file's path.
+#[tauri::command]
+fn meet_export(app: AppHandle, id: i64, format: String) -> Result<String, String> {
+    let ext = match format.as_str() { "md" | "json" => format.as_str(), _ => "txt" };
+    let (m, text) = meet_render(&app, id, ext)?;
+    let c = snippets::Clock::at(m.started_at);
+    let safe: String = m.title.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '-' } else { c }).collect();
+    save_export(&format!("{safe} {:04}-{:02}-{:02} {:02}{:02}", c.year, c.month, c.day, c.hour, c.minute), ext, &text)
+}
+
+/// Deletes a meeting and its transcript. The meeting being recorded can't be deleted: Stop it first.
+#[tauri::command]
+fn meet_delete(app: AppHandle, id: i64) -> Result<(), String> {
+    if app.state::<Shared>().session.lock().unwrap().as_ref().is_some_and(|s| s.id == id) {
+        return Err("Stop this meeting before deleting it.".into());
+    }
+    with_history(&app, |h| h.meeting_delete(id))?;
+    let _ = std::fs::remove_dir_all(meeting_audio_dir().join(id.to_string()));
+    let _ = app.emit("meet-state", ());
+    Ok(())
 }
 
 /// At start-up, as soon as the database is open: sessions cut off by a crash or a forced close are marked interrupted
@@ -1624,6 +1667,9 @@ fn save_settings(app: AppHandle, new: Settings) -> Result<(), String> {
         }
         if new.history_retention_days != old.history_retention_days {
             h.purge(new.history_retention_days)?;
+        }
+        if new.meet_retention_days != old.meet_retention_days {
+            h.meetings_purge(new.meet_retention_days)?;
         }
     }
     settings::save(&new)?;
@@ -2545,6 +2591,7 @@ fn main() {
         Ok(h) => {
             let _ = h.purge(settings.history_retention_days);
             recover_meetings(&h); // before any window can ask for the meeting list
+            let _ = h.meetings_purge(settings.meet_retention_days);
             (Some(h), None)
         }
         Err(e) => {
@@ -2651,7 +2698,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, meet_state, meet_list, meet_lines,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");

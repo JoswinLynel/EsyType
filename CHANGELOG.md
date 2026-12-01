@@ -4,6 +4,17 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-01: EsyMeet 10, meeting history (test build, not released)
+
+- **Meeting history** on the EsyMeet page: search titles and transcripts, and open a meeting's transcript. Each meeting has Copy, Copy for AI (with a short note on who is who), Export (TXT, Markdown, JSON) and Delete.
+- **Keep meetings** in Settings > Meetings: 30 days, 90 days, 1 year or until deleted. A meeting being recorded is never touched.
+- **Meetings stay apart from History,** as before.
+- **Tests:**
+  - Unit 78/78.
+  - New meeting-history suite 16/16: search, copy, export round-trip, delete wipes the words from the database files, retention, History not mixed.
+  - Affected suites passed.
+- Record: `docs/testing/2026-12-01-esymeet-10-meeting-history.md`.
+
 ## 0.6.0 (2026-12-01)
 
 EsyMeet, meeting transcription on this PC (milestones 8.0 to 9.3): meeting detection, the session, background transcription with dictation first, saved transcripts with crash recovery, the echo check and side names. Nothing leaves the PC and no meeting audio is kept.

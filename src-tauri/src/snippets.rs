@@ -197,6 +197,24 @@ impl Clock {
         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
         Clock { year: t.wYear, month: t.wMonth, day: t.wDay, weekday: t.wDayOfWeek, hour: t.wHour, minute: t.wMinute }
     }
+
+    /// Unix milliseconds in the PC's local time.
+    pub fn at(ms: i64) -> Clock {
+        use windows::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime}};
+        let t = (ms.max(0) as u64 + 11_644_473_600_000) * 10_000; // 100 ns since 1601
+        let ft = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };
+        let (mut utc, mut l) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+        unsafe {
+            let _ = FileTimeToSystemTime(&ft, &mut utc);
+            let _ = SystemTimeToTzSpecificLocalTime(None, &utc, &mut l);
+        }
+        Clock { year: l.wYear, month: l.wMonth, day: l.wDay, weekday: l.wDayOfWeek, hour: l.wHour, minute: l.wMinute }
+    }
+
+    /// "Tue 1 December 2026, 14:05", for transcripts.
+    pub fn when(&self) -> String {
+        format!("{} {} {} {}, {:02}:{:02}", &DAYS[(self.weekday % 7) as usize][..3], self.day, MONTHS[(self.month.clamp(1, 12) - 1) as usize], self.year, self.hour, self.minute)
+    }
 }
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

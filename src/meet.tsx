@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Empty, Icon, toastError } from "./ui";
+import { ask, Empty, exported, Icon, NoMatch, SearchBox, toast, toastError } from "./ui";
 import type { Settings } from "./settings";
 
 /** One side of the meeting, as the session reports it. */
@@ -10,7 +10,7 @@ type Line = { source: "you" | "others"; start_ms: number; text: string };
 type State = { status: "idle" } | { status: "recording" | "paused"; id: number; app: string | null; elapsed_ms: number; you: Side; others: Side; lines: Line[]; behind: number; echo: number };
 /** What the transcript calls each side (Settings > Meetings, 9.3). */
 type Names = { you: string; others: string };
-type Meeting = { id: number; title: string; app: string | null; started_at: number; ended_at: number | null; duration_ms: number; status: string };
+type Meeting = { id: number; title: string; app: string | null; started_at: number; ended_at: number | null; duration_ms: number; status: string; hit: string | null };
 
 const clock = (ms: number) => {
   const t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
@@ -60,11 +60,22 @@ export function MeetPage({ settings }: { settings: Settings }) {
   const names: Names = { you: settings.meet_you.trim() || "You", others: settings.meet_others.trim() || "Others" };
   const [st, setSt] = useState<State>({ status: "idle" });
   const [list, setList] = useState<Meeting[]>([]);
+  const [query, setQuery] = useState("");
+  const search = useRef("");
   const [open, setOpen] = useState<{ id: number; lines: Line[] } | null>(null);
   const toggle = (id: number) => open?.id === id ? setOpen(null) : invoke<Line[]>("meet_lines", { id }).then((lines) => setOpen({ id, lines })).catch(toastError);
   const refresh = () => {
     invoke<State>("meet_state").then(setSt).catch(() => {});
-    invoke<Meeting[]>("meet_list").then(setList).catch(() => {});
+    invoke<Meeting[]>("meet_list", { query: search.current }).then(setList).catch(() => {});
+  };
+  // Search as you type (debounced, as in History).
+  useEffect(() => { search.current = query; const t = setTimeout(refresh, 200); return () => clearTimeout(t); }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
+  const copy = (id: number, format: "txt" | "ai") => invoke("meet_copy", { id, format })
+    .then(() => toast(format === "ai" ? "Copied for an AI assistant: paste it with your question." : "Transcript copied.")).catch(toastError);
+  const save = (id: number, format: string) => invoke<string>("meet_export", { id, format }).then(exported).catch(toastError);
+  const remove = async (m: Meeting) => {
+    if (!await ask({ title: `Delete "${m.title}"?`, body: "Its transcript is deleted too. This can’t be undone.", action: "Delete", danger: true })) return;
+    try { await invoke("meet_delete", { id: m.id }); setOpen(null); toast("Meeting deleted."); refresh(); } catch (e) { toastError(e); }
   };
   useEffect(() => {
     refresh();
@@ -113,9 +124,10 @@ export function MeetPage({ settings }: { settings: Settings }) {
         </section>
       )}
       <section className="panel">
-        <h2>Recent meetings</h2>
-        {past.length === 0 ? <Empty icon="meet" title="No meetings yet" text="Meetings you transcribe appear here." /> : (
-          <ul className="entries lrows" aria-label="Recent meetings">
+        <h2>Meeting history</h2>
+        {(past.length > 0 || query) && <SearchBox label="Search meetings" placeholder="Search titles and transcripts" value={query} onChange={setQuery} />}
+        {past.length === 0 ? (query ? <NoMatch query={query} clear={() => setQuery("")} /> : <Empty icon="meet" title="No meetings yet" text="Meetings you transcribe appear here." />) : (
+          <ul className="entries lrows" aria-label="Meeting history">
             {past.map((m) => (
               <Fragment key={m.id}>
               <li className="lrow">
@@ -123,6 +135,7 @@ export function MeetPage({ settings }: { settings: Settings }) {
                 <div className="lmain">
                   <span className="lwords"><b>{m.title}</b></span>
                   <span className="ldetails">{when(m.started_at)} · {length(m.duration_ms)}</span>
+                  {query && m.hit && <span className="ldetails meet-hit">“{m.hit}”</span>}
                 </div>
                 {m.status !== "done" && <span className={"chip " + (m.status === "interrupted" ? "amber" : "green")}>{m.status === "interrupted" ? "Interrupted" : m.status === "paused" ? "Paused" : "Recording"}</span>}
                 <button className="btn" aria-expanded={open?.id === m.id} onClick={() => toggle(m.id)}>{open?.id === m.id ? "Hide transcript" : "Transcript"}</button>
@@ -130,6 +143,16 @@ export function MeetPage({ settings }: { settings: Settings }) {
               {open?.id === m.id && (
                 <li className="meet-past">
                   {open.lines.length ? <Lines lines={open.lines} names={names} /> : <p className="small">Nothing was transcribed in this meeting.</p>}
+                  <div className="row meet-actions">
+                    {open.lines.length > 0 && <>
+                      <button className="btn sm" onClick={() => copy(m.id, "txt")}>Copy</button>
+                      <button className="btn sm" onClick={() => copy(m.id, "ai")}>Copy for AI</button>
+                      {([["txt", "TXT"], ["md", "Markdown"], ["json", "JSON"]] as const).map(([f, label]) => (
+                        <button key={f} className="btn sm tool" aria-label={`Export ${label}`} onClick={() => save(m.id, f)}><Icon name="export" size={14} />{label}</button>
+                      ))}
+                    </>}
+                    {m.status !== "recording" && m.status !== "paused" && <button className="btn sm danger" onClick={() => remove(m)}>Delete</button>}
+                  </div>
                 </li>
               )}
               </Fragment>

@@ -1,7 +1,7 @@
 # EsyMeet 9.2: the transcript is saved as it is made, the audio goes as soon as it is transcribed, and a crash loses
 # nothing. Uses the 9.1 talk (transcript-talk.f32, made by meet-transcript-e2e.ps1) as the PC's sound from a file.
 #  1. A whole meeting: audio pieces deleted while it runs, the folder gone at Stop, and the saved transcript (opened
-#     from Recent meetings) the same as the live one and within 5% word errors of the script.
+#     from Meeting history) the same as the live one and within 5% word errors of the script.
 #  2. A crash mid-talk (the test build is force-closed): at the next start the leftover audio is transcribed, the
 #     lines saved before the crash are kept, nothing is doubled, the transcript reaches where the talk was cut, and
 #     the folder is deleted.
@@ -82,7 +82,7 @@ try {
   Check 'At Stop: the session''s audio folder is deleted' ((Sessions).Count -eq 0) "$((Sessions).Count) left"
   Invoke-El (Find-El $root 'Transcript' $CT::Button); Start-Sleep 1
   $saved = Lines; $savedOthers = @($saved | Where-Object Who -eq 'Others')
-  Check 'The saved transcript opens from Recent meetings' ($saved.Count -gt 0) "$($saved.Count) lines"
+  Check 'The saved transcript opens from Meeting history' ($saved.Count -gt 0) "$($saved.Count) lines"
   Check 'The saved transcript is the one shown live' (($savedOthers.Text -join '|') -eq ($liveOthers.Text -join '|')) "$($savedOthers.Count) saved, $($liveOthers.Count) shown live"
   $s = Score (($savedOthers | ForEach-Object Text) -join ' ')
   Check 'Saved transcript: word error rate at most 5%, nothing doubled' ($s.Wer -le 0.05 -and $s.Doubled -eq 0) ("{0:P1} over {1} words, {2} doubled runs" -f $s.Wer, $s.Matched, $s.Doubled)

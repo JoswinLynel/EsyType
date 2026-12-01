@@ -162,6 +162,14 @@ pub struct MeetingLine {
     pub text: String,
 }
 
+/// A meeting found by the EsyMeet search (phase 10), with the first transcript line that matched.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct MeetingHit {
+    #[serde(flatten)]
+    pub meeting: Meeting,
+    pub hit: Option<String>,
+}
+
 /// An EsyMeet session (v10).
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Meeting {
@@ -581,6 +589,58 @@ impl History {
             .map_err(err)
     }
 
+    /// EsyMeet history (phase 10): meetings whose title or transcript contains `query` (every meeting when it is empty),
+    /// newest first, each with its first matching line.
+    pub fn meetings_search(&self, query: &str, limit: i64) -> Result<Vec<MeetingHit>, String> {
+        // shortcut: LIKE scans every line, as History does; switch to FTS5 if meeting search gets slow.
+        let like = format!("%{}%", query.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let mut st = self
+            .conn
+            .prepare(
+                "SELECT id, title, app, started_at, ended_at, duration_ms, status,
+                   (SELECT text FROM meeting_lines l WHERE l.meeting_id = m.id AND ?1 <> '%%' AND l.text LIKE ?1 ESCAPE '\\' ORDER BY start_ms LIMIT 1)
+                 FROM meetings m
+                 WHERE ?1 = '%%' OR title LIKE ?1 ESCAPE '\\' OR EXISTS (SELECT 1 FROM meeting_lines l WHERE l.meeting_id = m.id AND l.text LIKE ?1 ESCAPE '\\')
+                 ORDER BY started_at DESC, id DESC LIMIT ?2",
+            )
+            .map_err(err)?;
+        let rows = st
+            .query_map(params![like, limit], |r| {
+                Ok(MeetingHit {
+                    meeting: Meeting { id: r.get(0)?, title: r.get(1)?, app: r.get(2)?, started_at: r.get(3)?, ended_at: r.get(4)?, duration_ms: r.get(5)?, status: r.get(6)? },
+                    hit: r.get(7)?,
+                })
+            })
+            .map_err(err)?;
+        rows.collect::<Result<_, _>>().map_err(err)
+    }
+
+    /// EsyMeet: one meeting.
+    pub fn meeting(&self, id: i64) -> Result<Meeting, String> {
+        self.meetings_recent(i64::MAX)?.into_iter().find(|m| m.id == id).ok_or_else(|| "That meeting no longer exists.".to_string())
+    }
+
+    /// EsyMeet: deletes a meeting and its transcript (the lines go with it), wiped from the log too.
+    pub fn meeting_delete(&self, id: i64) -> Result<(), String> {
+        self.conn.execute("DELETE FROM meetings WHERE id = ?1", params![id]).map_err(err)?;
+        self.flush_log();
+        Ok(())
+    }
+
+    /// EsyMeet: deletes finished meetings that started more than `days` ago (0 = keep until deleted). A meeting still
+    /// being recorded or paused is never touched. Returns how many were removed.
+    pub fn meetings_purge(&self, days: u32) -> Result<usize, String> {
+        if days == 0 {
+            return Ok(0);
+        }
+        let cutoff = now_ms() - days as i64 * 86_400_000;
+        let n = self.conn.execute("DELETE FROM meetings WHERE started_at < ?1 AND status IN ('done', 'interrupted')", params![cutoff]).map_err(err)?;
+        if n > 0 {
+            self.flush_log();
+        }
+        Ok(n)
+    }
+
     /// EsyMeet: the latest sessions, newest first.
     pub fn meetings_recent(&self, limit: i64) -> Result<Vec<Meeting>, String> {
         let mut st = self
@@ -819,6 +879,20 @@ mod tests {
         let done = |id, side, from, to| h.meeting_done_until(id, side, from, to).unwrap();
         assert_eq!((done(m, "others", 0, i64::MAX), done(m, "you", 0, i64::MAX), done(cut, "you", 0, i64::MAX)), (9_000, 4_000, 0));
         assert_eq!((done(m, "others", 0, 5_000), done(m, "others", 5_000, 6_000)), (0, 9_000), "per part");
+        // search (phase 10): by transcript word with the matching line, by title, any case; % is literal
+        let found = |q: &str| h.meetings_search(q, 10).unwrap().into_iter().map(|x| (x.meeting.id, x.hit)).collect::<Vec<_>>();
+        assert_eq!(found("second"), [(m, Some("Second.".to_string()))]);
+        assert_eq!(found("100%"), []);
+        assert_eq!(found("").len(), 2, "empty: every meeting");
+        assert!(found("ZOOM").iter().any(|(id, hit)| *id == m && hit.is_none()), "title match: {:?}", found("ZOOM"));
+        // retention never touches an open session; delete takes the transcript with it
+        h.conn.execute("UPDATE meetings SET started_at = 0", []).unwrap();
+        h.meeting_progress(cut, "recording", 1).unwrap();
+        assert_eq!(h.meetings_purge(30).unwrap(), 1);
+        assert!(h.meeting_lines(m).unwrap().is_empty() && h.meeting(cut).is_ok());
+        h.meeting_delete(cut).unwrap();
+        assert!(h.meetings_recent(10).unwrap().is_empty());
+        h.meeting_line(h.meeting_start("Again", None).unwrap(), "you", 0, 1, "x").unwrap();
         h.clear_everything().unwrap();
         assert!(h.meetings_recent(10).unwrap().is_empty(), "Delete all data removes meetings");
         assert!(h.meeting_lines(m).unwrap().is_empty(), "... and their transcripts");

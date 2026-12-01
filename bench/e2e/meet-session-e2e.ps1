@@ -132,7 +132,7 @@ try {
   $r = (Sql "SELECT status, duration_ms, ended_at FROM meetings WHERE id = $id")[0]
   Check 'Stop: saved as done, with the time recorded (pause left out)' ($r[0] -eq 'done' -and [math]::Abs([int64]$r[1] / 1000 - $before) -le 3 -and $r[2]) "$([int64]$r[1] / 1000) s against $before s on the clock"
   Check '... its temporary audio is deleted' (-not (Test-Path (Join-Path $audio $id))) ''
-  Check '... and it is listed under Recent meetings' (Has 'Meeting.{0,4}(Mon|Tue|Wed|Thu|Fri|Sat|Sun)') "'$(Texts)'"
+  Check '... and it is listed under Meeting history' (Has 'Meeting.{0,4}(Mon|Tue|Wed|Thu|Fri|Sat|Sun)') "'$(Texts)'"
   # 9. A session cut off by a crash: interrupted at the next start, its audio transcribed and deleted
   Invoke-El (Find-El $root 'Start transcription' $CT::Button); Start-Sleep 12   # past the first 10 s save
   $cut = (Sql "SELECT id FROM meetings ORDER BY id DESC LIMIT 1")[0][0]

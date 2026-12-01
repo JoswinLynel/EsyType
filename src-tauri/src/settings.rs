@@ -77,6 +77,8 @@ pub struct Settings {
     /// EsyMeet: how transcripts name the microphone side and the PC-sound side (9.3); empty: "You" and "Others".
     pub meet_you: String,
     pub meet_others: String,
+    /// EsyMeet: days a finished meeting is kept (phase 10); 0 = until deleted.
+    pub meet_retention_days: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -174,6 +176,7 @@ impl Default for Settings {
             meet_off: crate::meeting_detect::default_off(),
             meet_you: String::new(),
             meet_others: String::new(),
+            meet_retention_days: 0,
         }
     }
 }
