@@ -102,17 +102,21 @@ impl Capture {
     }
 }
 
+/// What the writers hand on as they write (EsyMeet 9.1): the source, the timeline position of the first sample, the
+/// samples (silence filled in included, so the timeline has no holes).
+pub type Tap = Sender<(Source, u64, Vec<f32>)>;
+
 /// Starts capturing into `dir`. `mic`: a device name, or None for the Windows default. `piece_secs`: cut each source
 /// into pieces of that length (`mic-00000.f32`, …), or None for one file per source (`mic.f32`, `system.f32`).
-/// Fails only if neither source can be opened.
-pub fn start(dir: &Path, mic: Option<String>, piece_secs: Option<u32>) -> Result<Capture, String> {
+/// `tap`: also hand every written sample on (the meeting segmenter). Fails only if neither source can be opened.
+pub fn start(dir: &Path, mic: Option<String>, piece_secs: Option<u32>, tap: Option<Tap>) -> Result<Capture, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let start = Instant::now();
     let stop = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Mutex::new([Stats::default(), Stats::default()]));
     let (ready_tx, ready_rx) = mpsc::channel::<bool>();
     let (s2, st2, d2) = (stop.clone(), stats.clone(), dir.to_path_buf());
-    let thread = std::thread::spawn(move || run(&d2, mic, piece_secs, start, s2, st2, ready_tx));
+    let thread = std::thread::spawn(move || run(&d2, mic, piece_secs, tap, start, s2, st2, ready_tx));
     match ready_rx.recv() {
         Ok(true) => Ok(Capture { stop, thread: Some(thread), stats, start }),
         _ => {
@@ -153,7 +157,8 @@ impl Drop for Open {
 
 /// The capture thread: watches the devices and decides when to reopen. Each stream lives on its own holder thread
 /// (cpal streams stay on the thread that made them; see `open`).
-fn run(dir: &Path, mic: Option<String>, piece_secs: Option<u32>, start: Instant, stop: Arc<AtomicBool>, stats: Arc<Mutex<[Stats; 2]>>, ready: Sender<bool>) {
+#[allow(clippy::too_many_arguments)]
+fn run(dir: &Path, mic: Option<String>, piece_secs: Option<u32>, tap: Option<Tap>, start: Instant, stop: Arc<AtomicBool>, stats: Arc<Mutex<[Stats; 2]>>, ready: Sender<bool>) {
     let mut writers = Vec::new();
     let mut opens: [Option<Open>; 2] = [None, None];
     let mut senders = Vec::new();
@@ -161,9 +166,16 @@ fn run(dir: &Path, mic: Option<String>, piece_secs: Option<u32>, start: Instant,
     for src in [Source::Mic, Source::System] {
         let (tx, rx) = mpsc::sync_channel::<Chunk>(QUEUE);
         senders.push(tx);
-        let (out, st) = (Pieces::new(dir, src, piece_secs), stats.clone());
-        writers.push(std::thread::spawn(move || write(src, rx, out, start, st)));
+        let (out, st, t) = (Pieces::new(dir, src, piece_secs), stats.clone(), tap.clone());
+        writers.push(std::thread::spawn(move || write(src, rx, out, t, start, st)));
     }
+    drop(tap);
+    // Test builds only: the PC sound comes from a file at real-time pace instead of the speakers, so a test can play a
+    // known talk without sound.
+    #[cfg(feature = "e2e")]
+    let test_system = std::env::var("ESYTYPE_TEST_MEET_SYSTEM_FILE").ok().map(|f| test_feed(&f, senders[1].clone(), start, stop.clone(), &stats));
+    #[cfg(not(feature = "e2e"))]
+    let test_system: Option<()> = None;
     let note = |i: usize, what: String| {
         let mut s = stats.lock().unwrap();
         s[i].events.push(format!("{:.1} s: {what}", start.elapsed().as_secs_f64()));
@@ -171,6 +183,9 @@ fn run(dir: &Path, mic: Option<String>, piece_secs: Option<u32>, start: Instant,
     // Why each source last failed to open: a lost device is retried every CHECK, but logged only when the reason changes.
     let mut last_fail: [Option<String>; 2] = [None, None];
     for (i, src) in [Source::Mic, Source::System].into_iter().enumerate() {
+        if src == Source::System && test_system.is_some() {
+            continue;
+        }
         match open(src, mic.as_deref(), &senders[i], &xruns[i], &stats, i) {
             Ok(o) => {
                 note(i, format!("opened {}", o.device));
@@ -182,7 +197,7 @@ fn run(dir: &Path, mic: Option<String>, piece_secs: Option<u32>, start: Instant,
             }
         }
     }
-    let _ = ready.send(opens.iter().any(|o| o.is_some()));
+    let _ = ready.send(opens.iter().any(|o| o.is_some()) || test_system.is_some());
     let mut last_check = Instant::now();
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(100));
@@ -199,6 +214,9 @@ fn run(dir: &Path, mic: Option<String>, piece_secs: Option<u32>, start: Instant,
             }
         }
         for (i, src) in [Source::Mic, Source::System].into_iter().enumerate() {
+            if src == Source::System && test_system.is_some() {
+                continue;
+            }
             let failed = opens[i].as_ref().and_then(|o| o.failed.lock().unwrap().clone());
             if failed.is_none() && !devices {
                 continue;
@@ -373,8 +391,13 @@ where
 }
 
 /// One source's writer: resamples to 16 kHz, pads from the clock, appends to the file.
-fn write(src: Source, rx: Receiver<Chunk>, mut out: Pieces, start: Instant, stats: Arc<Mutex<[Stats; 2]>>) {
+fn write(src: Source, rx: Receiver<Chunk>, mut out: Pieces, tap: Option<Tap>, start: Instant, stats: Arc<Mutex<[Stats; 2]>>) {
     let i = src as usize;
+    let hand_on = |at: u64, v: &[f32]| {
+        if let (Some(t), false) = (&tap, v.is_empty()) {
+            let _ = t.send((src, at, v.to_vec()));
+        }
+    };
     let mut rs: Option<(u32, Resampler)> = None;
     let (mut written, mut last_flush, mut reopens) = (0u64, Instant::now(), 0u32);
     loop {
@@ -400,11 +423,14 @@ fn write(src: Source, rx: Receiver<Chunk>, mut out: Pieces, start: Instant, stat
             if src == Source::Mic && s[i].live && written > 0 && s[i].reopens == reopens {
                 s[i].gaps += 1;
             }
-            out.write(&vec![0.0; behind as usize]);
+            let pad = vec![0.0; behind as usize];
+            out.write(&pad);
+            hand_on(written, &pad);
             written += behind as u64;
             s[i].padded += behind as u64;
         }
         out.write(&samples);
+        hand_on(written, &samples);
         written += samples.len() as u64;
         s[i].samples = written;
         reopens = s[i].reopens;
@@ -418,6 +444,39 @@ fn write(src: Source, rx: Receiver<Chunk>, mut out: Pieces, start: Instant, stat
         }
     }
     let _ = out.flush();
+}
+
+/// Test builds only: feeds a 16 kHz f32 file as the PC sound, 10 ms at a time at real-time pace, as if captured then.
+/// `ESYTYPE_TEST_MEET_LOOP=1` plays it again and again (a meeting that never ends, for timing).
+#[cfg(feature = "e2e")]
+fn test_feed(file: &str, tx: SyncSender<Chunk>, start: Instant, stop: Arc<AtomicBool>, stats: &Arc<Mutex<[Stats; 2]>>) {
+    let pcm: Vec<f32> = std::fs::read(file).unwrap_or_default().chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    {
+        let mut s = stats.lock().unwrap();
+        s[1].device = "Test audio".into();
+        s[1].format = "16000 Hz, 1 ch, F32".into();
+        s[1].live = true;
+    }
+    let again = std::env::var("ESYTYPE_TEST_MEET_LOOP").is_ok();
+    std::thread::spawn(move || {
+        let mut k: u64 = 0;
+        loop {
+            for c in pcm.chunks(160) {
+                if stop.load(Ordering::SeqCst) {
+                    return;
+                }
+                let at = start + Duration::from_millis(10 * k);
+                if let Some(wait) = at.checked_duration_since(Instant::now()) {
+                    std::thread::sleep(wait);
+                }
+                let _ = tx.try_send((c.to_vec(), 16000, at));
+                k += 1;
+            }
+            if !again {
+                return;
+            }
+        }
+    });
 }
 
 /// A source's output: one file, or pieces of a fixed length on the shared timeline.

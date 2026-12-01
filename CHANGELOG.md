@@ -4,6 +4,20 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-01: EsyMeet 9.1, meeting transcription with dictation first (test build, not released)
+
+- **Pieces:** each side of a meeting is cut into pieces at natural pauses (at most 15 s, with a 1 s overlap and the repeated words removed) and transcribed in the background. Lines appear live on the EsyMeet page.
+- **Dictation first:** a dictation always goes before meeting pieces, and a piece in progress is stopped for it and redone.
+- **Settings:** meeting pieces use study 8.0's short window on 2 threads.
+- **Avoided a whisper-rs 0.16 fault:** its "safe" abort hook reads the wrong memory and cancelled most pieces. EsyType uses the plain hook instead.
+- **Tests:**
+  - Unit 75/75.
+  - New long-talk test: 2.6% word errors over 229 words, no doubled words at joins, first line after 6.3 s.
+  - Dictation 2.2 s with a meeting transcribed against 2.2 s without.
+  - Affected suites passed.
+- **Not saved after Stop yet:** that's 9.2.
+- Record: `docs/testing/2026-12-01-esymeet-9.1-transcription.md`.
+
 ### 2026-11-25: EsyMeet 8.3, the meeting session (test build, not released)
 
 - **The EsyMeet page:** Start transcription, then a timer, level meters for You and Others, Pause/Resume and Stop, and Recent meetings (with "Interrupted" where a session was cut off). The sidebar no longer says "Soon".

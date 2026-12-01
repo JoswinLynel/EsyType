@@ -13,6 +13,7 @@ mod capture;
 mod sound;
 mod keyhook;
 mod meeting_detect;
+mod meet_segment;
 mod clean;
 mod dictionary;
 mod vocabulary;
@@ -497,6 +498,16 @@ struct Session {
     part: u32,
     /// Time recorded by the parts already stopped.
     recorded: Duration,
+    /// The transcript so far (9.1), in the order pieces finish; shown sorted by time.
+    lines: Arc<Mutex<Vec<Line>>>,
+}
+
+/// One transcribed piece: who ("you": your microphone, "others": the PC's sound), when (ms into the meeting), the text.
+#[derive(Clone, serde::Serialize)]
+struct Line {
+    source: &'static str,
+    start_ms: u64,
+    text: String,
 }
 
 impl Session {
@@ -510,9 +521,60 @@ fn meeting_audio_dir() -> std::path::PathBuf {
     settings::data_dir().join("meeting-audio")
 }
 
-fn record_part(app: &AppHandle, id: i64, part: u32) -> Result<capture::Capture, String> {
+/// Records a part of a session (a Start or a Resume), cutting each side into pieces at pauses (meet_segment) and
+/// queueing them for transcription behind any dictation. `offset`: time recorded before this part.
+fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration, lines: &Arc<Mutex<Vec<Line>>>) -> Result<capture::Capture, String> {
     let mic = app.state::<Shared>().settings.lock().unwrap().mic.clone();
-    capture::start(&meeting_audio_dir().join(id.to_string()).join(format!("part-{part}")), mic, Some(MEET_PIECE_SECS))
+    let (tap, rx) = std::sync::mpsc::channel();
+    let c = capture::start(&meeting_audio_dir().join(id.to_string()).join(format!("part-{part}")), mic, Some(MEET_PIECE_SECS), Some(tap))?;
+    let (app, lines, offset_ms) = (app.clone(), lines.clone(), offset.as_millis() as u64);
+    std::thread::spawn(move || {
+        let mut seg = [meet_segment::Segmenter::default(), meet_segment::Segmenter::default()];
+        let send = |i: usize, p: meet_segment::Piece| {
+            let source = if i == 0 { "you" } else { "others" };
+            let (start_ms, continues) = (offset_ms + p.start * 1000 / meet_segment::RATE as u64, p.continues);
+            let (lines, a) = (lines.clone(), app.clone());
+            app.state::<Shared>().engine.meeting(p.pcm, &meeting_language(&app), Box::new(move |r| {
+                match r {
+                    Ok(text) if !text.is_empty() => {
+                        let mut l = lines.lock().unwrap();
+                        // a piece cut mid-talk repeats the end of the one before: drop those words
+                        let prev = l.iter().rev().find(|x| x.source == source).map(|x| x.text.clone());
+                        let text = match (continues, prev) {
+                            (true, Some(p)) => meet_segment::stitch(&p, &text),
+                            _ => text,
+                        };
+                        if !text.is_empty() {
+                            l.push(Line { source, start_ms, text });
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => eprintln!("meeting piece: {e}"),
+                }
+                let _ = a.emit("meet-state", ());
+            }));
+        };
+        for (src, at, v) in rx {
+            let i = src as usize;
+            for p in seg[i].push(at, &v) {
+                send(i, p);
+            }
+        }
+        // the part ended (Pause or Stop): what is left of each side
+        for (i, s) in seg.iter_mut().enumerate() {
+            if let Some(p) = s.finish() {
+                send(i, p);
+            }
+        }
+    });
+    Ok(c)
+}
+
+/// The language meetings are transcribed in: the Speech setting with a multilingual model, otherwise English.
+fn meeting_language(app: &AppHandle) -> String {
+    let s = app.state::<Shared>();
+    let multilingual = s.loaded.lock().unwrap().as_deref().and_then(models::find).is_some_and(|m| m.languages != "English");
+    if multilingual { s.settings.lock().unwrap().language.clone() } else { "en".to_string() }
 }
 
 /// Starts a meeting session: a row in the meetings table, and the capture of your microphone and the PC's sound. If a
@@ -528,7 +590,8 @@ fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
         None => "Meeting".to_string(),
     };
     let id = with_history(app, |h| h.meeting_start(&title, app_name))?;
-    let capture = match record_part(app, id, 0) {
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let capture = match record_part(app, id, 0, Duration::ZERO, &lines) {
         Ok(c) => c,
         Err(e) => {
             let _ = with_history(app, |h| h.meeting_finish(id, 0));
@@ -536,7 +599,7 @@ fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
         }
     };
     trace!("meeting started");
-    *session = Some(Session { id, app: app_name.map(str::to_string), capture: Some(capture), part: 0, recorded: Duration::ZERO });
+    *session = Some(Session { id, app: app_name.map(str::to_string), capture: Some(capture), part: 0, recorded: Duration::ZERO, lines });
     drop(session);
     shared.meeting_live.store(true, Ordering::SeqCst);
     set_tray(app, "hidden");
@@ -584,7 +647,7 @@ fn meet_resume(app: AppHandle) -> Result<(), String> {
     let s = guard.as_mut().ok_or("No meeting is being transcribed.")?;
     if s.capture.is_none() {
         s.part += 1;
-        s.capture = Some(record_part(&app, s.id, s.part)?);
+        s.capture = Some(record_part(&app, s.id, s.part, s.recorded, &s.lines)?);
     }
     let (id, ms) = (s.id, s.recorded.as_millis() as i64);
     drop(guard);
@@ -623,10 +686,13 @@ fn meet_state(app: AppHandle) -> serde_json::Value {
         Some(st) => json!({ "device": st[i].device, "level": st[i].level, "live": st[i].live, "note": st[i].events.last().cloned() }),
         None => json!({ "device": null, "level": 0.0, "live": false, "note": null }),
     };
+    let mut lines = s.lines.lock().unwrap().clone();
+    lines.sort_by_key(|l| l.start_ms);
     json!({
         "status": if s.capture.is_some() { "recording" } else { "paused" },
         "id": s.id, "app": s.app, "elapsed_ms": s.elapsed().as_millis() as u64,
         "you": src(0), "others": src(1),
+        "lines": lines, "behind": shared.engine.meeting_backlog(),
     })
 }
 
@@ -2384,6 +2450,18 @@ fn main() {
             create_prompt(app.handle())?;
             create_tray(app.handle())?;
             watch_meetings(app.handle());
+            // Test builds only: a meeting session from the start (with ESYTYPE_TEST_MEET_SYSTEM_FILE: a known talk), for
+            // timing dictation while a meeting is transcribed.
+            #[cfg(feature = "e2e")]
+            if std::env::var_os("ESYTYPE_TEST_MEET_AUTOSTART").is_some() {
+                let a = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(2));
+                    if let Err(e) = meet_start(&a, None) {
+                        eprintln!("meeting autostart: {e}");
+                    }
+                });
+            }
             // Test builds only: page zoom, to check layouts at large text sizes without changing Windows' display setting.
             #[cfg(feature = "e2e")]
             if let (Some(w), Some(z)) = (app.get_webview_window("main"), std::env::var("ESYTYPE_TEST_ZOOM").ok().and_then(|z| z.parse::<f64>().ok())) {

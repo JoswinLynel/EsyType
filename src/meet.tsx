@@ -5,7 +5,8 @@ import { Empty, Icon, toastError } from "./ui";
 
 /** One side of the meeting, as the session reports it. */
 type Side = { device: string | null; level: number; live: boolean; note: string | null };
-type State = { status: "idle" } | { status: "recording" | "paused"; id: number; app: string | null; elapsed_ms: number; you: Side; others: Side };
+type Line = { source: "you" | "others"; start_ms: number; text: string };
+type State = { status: "idle" } | { status: "recording" | "paused"; id: number; app: string | null; elapsed_ms: number; you: Side; others: Side; lines: Line[]; behind: number };
 type Meeting = { id: number; title: string; app: string | null; started_at: number; ended_at: number | null; duration_ms: number; status: string };
 
 const clock = (ms: number) => {
@@ -64,7 +65,7 @@ export function MeetPage() {
         <section className="panel meet-start">
           <h2>Transcribe a meeting</h2>
           <p className="small">EsyMeet listens to your microphone (You) and to what your PC plays (Others), on this PC only. Let people know you're transcribing.</p>
-          <p className="small">This test build records the session and its length. The live transcript comes in the next step; no audio is kept.</p>
+          <p className="small">This test build shows the transcript while the meeting runs; it isn't saved after Stop yet. No audio is kept.</p>
           <div className="row"><button className="btn primary" onClick={() => act("meet_session_start")}>Start transcription</button></div>
         </section>
       ) : (
@@ -78,6 +79,16 @@ export function MeetPage() {
             <Meter label="You" side={st.you} />
             <Meter label="Others" side={st.others} />
           </div>
+          {st.behind > 2 && <p className="small" role="status">Catching up: {st.behind} pieces waiting.</p>}
+          <ol className="meet-lines" aria-label="Transcript" aria-live="polite">
+            {st.lines.map((l, i) => (
+              <li key={i} className="meet-line">
+                <span className="meet-who">{l.source === "you" ? "You" : "Others"}</span>
+                <span className="meet-at">{clock(l.start_ms)}</span>
+                <span className="meet-text">{l.text}</span>
+              </li>
+            ))}
+          </ol>
           <div className="row">
             {st.status === "recording"
               ? <button className="btn" onClick={() => act("meet_pause")}>Pause</button>

@@ -74,7 +74,7 @@ fn main() {
     assert!(a.len() >= 3, "usage: meet-capture <seconds> <dir> [--tones=<every s>]");
     let seconds: f64 = a[1].parse().expect("seconds");
     let before = unix_ms();
-    let cap = capture::start(std::path::Path::new(&a[2]), None, None).expect("start");
+    let cap = capture::start(std::path::Path::new(&a[2]), None, None, None).expect("start");
     let start_ms = (before + unix_ms()) / 2.0;
     println!("{{\"started\":true,\"start_unix_ms\":{start_ms:.1}}}");
     let every: Option<f64> = a.iter().find_map(|x| x.strip_prefix("--tones=")).and_then(|v| v.parse().ok());

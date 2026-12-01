@@ -1,0 +1,199 @@
+//! EsyMeet 9.1: cuts one side of a meeting (16 kHz mono, on the session's timeline) into pieces to transcribe.
+//!
+//! A piece ends at a natural pause (`PAUSE` of quiet after at least `MIN_SPEECH` of speech), so words are rarely
+//! split. Only when someone talks without pausing is a piece cut at `MAX_PIECE`, and the next one starts `OVERLAP`
+//! earlier; `stitch` then removes the words repeated in that overlap. Quiet is judged against the side's own noise
+//! floor, so a quiet microphone and loud speakers both work. Whisper's voice detector later drops pieces that hold
+//! no speech at all.
+
+pub const RATE: usize = 16_000;
+const FRAME: usize = RATE * 30 / 1000; // 30 ms
+const PAUSE: usize = RATE * 700 / 1000;
+const MIN_SPEECH: usize = RATE;
+const MAX_PIECE: usize = RATE * 15;
+const OVERLAP: usize = RATE;
+const PRE_ROLL: usize = RATE * 300 / 1000;
+
+/// A piece to transcribe: its first sample's position on the timeline, and the samples.
+#[derive(Debug, PartialEq)]
+pub struct Piece {
+    pub start: u64,
+    pub pcm: Vec<f32>,
+    /// It continues the previous piece (cut while talking): its first words may repeat the previous piece's last.
+    pub continues: bool,
+}
+
+pub struct Segmenter {
+    /// Samples from `start`, not yet in a piece.
+    buf: Vec<f32>,
+    start: u64,
+    in_speech: bool,
+    speech: usize,
+    quiet: usize,
+    floor: f32,
+    continues: bool,
+    frame: Vec<f32>,
+}
+
+impl Default for Segmenter {
+    fn default() -> Self {
+        Segmenter { buf: Vec::new(), start: 0, in_speech: false, speech: 0, quiet: 0, floor: 0.001, continues: false, frame: Vec::new() }
+    }
+}
+
+impl Segmenter {
+    /// Adds samples that start at timeline position `at`; returns finished pieces.
+    pub fn push(&mut self, at: u64, samples: &[f32]) -> Vec<Piece> {
+        if self.buf.is_empty() && !self.in_speech {
+            self.start = at.saturating_sub(self.frame.len() as u64);
+        }
+        let mut out = Vec::new();
+        for &v in samples {
+            self.frame.push(v);
+            if self.frame.len() == FRAME {
+                let frame = std::mem::take(&mut self.frame);
+                self.on_frame(&frame, &mut out);
+            }
+        }
+        out
+    }
+
+    /// The end of the session: whatever speech is left.
+    pub fn finish(&mut self) -> Option<Piece> {
+        let tail = std::mem::take(&mut self.frame);
+        self.buf.extend_from_slice(&tail);
+        (self.in_speech && self.speech > 0).then(|| self.take(self.buf.len(), false))
+    }
+
+    fn on_frame(&mut self, f: &[f32], out: &mut Vec<Piece>) {
+        let rms = (f.iter().map(|v| v * v).sum::<f32>() / f.len() as f32).sqrt();
+        // The noise floor drops to a quieter frame at once, and rises only on frames that are not speech, so a long
+        // monologue never becomes the "floor" (a test caught a 20 s talk ending early that way).
+        let loud = rms > (self.floor * 3.0).max(0.004);
+        self.floor = if rms < self.floor { rms.max(0.0002) } else if !loud { self.floor + (rms - self.floor) * 0.02 } else { self.floor };
+        self.buf.extend_from_slice(f);
+        if !self.in_speech {
+            if loud {
+                self.in_speech = true;
+                self.speech = FRAME;
+                self.quiet = 0;
+            } else if self.buf.len() > PRE_ROLL {
+                // keep only a short pre-roll before speech starts
+                let drop = self.buf.len() - PRE_ROLL;
+                self.buf.drain(..drop);
+                self.start += drop as u64;
+            }
+            return;
+        }
+        if loud {
+            self.speech += FRAME;
+            self.quiet = 0;
+        } else {
+            self.quiet += FRAME;
+        }
+        if self.quiet >= PAUSE {
+            if self.speech >= MIN_SPEECH {
+                let keep = self.buf.len() - self.quiet + PRE_ROLL.min(self.quiet); // end 300 ms into the pause
+                out.push(self.take(keep, false));
+            } else {
+                // a cough or a click: not a piece; keep only the pre-roll
+                let drop = self.buf.len().saturating_sub(PRE_ROLL);
+                self.buf.drain(..drop);
+                self.start += drop as u64;
+                self.in_speech = false;
+                self.speech = 0;
+                self.quiet = 0;
+                self.continues = false;
+            }
+        } else if self.buf.len() >= MAX_PIECE {
+            out.push(self.take(MAX_PIECE, true));
+        }
+    }
+
+    /// Ends a piece after `len` samples. `talking`: cut mid-speech, so the next piece starts OVERLAP earlier.
+    fn take(&mut self, len: usize, talking: bool) -> Piece {
+        let len = len.min(self.buf.len());
+        let pcm: Vec<f32> = self.buf[..len].to_vec();
+        let piece = Piece { start: self.start, pcm, continues: self.continues };
+        if talking {
+            let from = len - OVERLAP;
+            self.buf.drain(..from);
+            self.start += from as u64;
+            self.speech = OVERLAP;
+            self.continues = true;
+        } else {
+            self.buf.drain(..len);
+            self.start += len as u64;
+            self.in_speech = false;
+            self.speech = 0;
+            self.quiet = 0;
+            self.continues = false;
+            if self.buf.len() > PRE_ROLL {
+                let drop = self.buf.len() - PRE_ROLL;
+                self.buf.drain(..drop);
+                self.start += drop as u64;
+            }
+        }
+        piece
+    }
+}
+
+/// Joins a piece's text to the previous piece's when it `continues` it: drops its first words that repeat the end of
+/// `prev` (up to 8 words, compared without case or punctuation).
+pub fn stitch(prev: &str, next: &str) -> String {
+    let key = |w: &str| w.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let p: Vec<String> = prev.split_whitespace().map(key).collect();
+    let words: Vec<&str> = next.split_whitespace().collect();
+    let n: Vec<String> = words.iter().map(|w| key(w)).collect();
+    let best = (1..=8.min(p.len()).min(n.len())).rev().find(|&k| p[p.len() - k..] == n[..k]).unwrap_or(0);
+    words[best..].join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(secs: f32, amp: f32) -> Vec<f32> {
+        (0..(secs * RATE as f32) as usize).map(|i| amp * (i as f32 * 0.07).sin()).collect()
+    }
+
+    #[test]
+    fn cuts_at_pauses_and_caps_long_talk() {
+        let mut s = Segmenter::default();
+        let mut audio = vec![0.0; RATE]; // 1 s quiet
+        audio.extend(tone(3.0, 0.2)); // 3 s of "speech"
+        audio.extend(vec![0.0; RATE]); // a 1 s pause
+        audio.extend(tone(0.2, 0.2)); // a click: too short to be a piece
+        audio.extend(vec![0.0; RATE]);
+        audio.extend(tone(20.0, 0.2)); // 20 s without a pause
+        audio.extend(vec![0.0; RATE]);
+        let mut pieces = Vec::new();
+        for (i, c) in audio.chunks(160).enumerate() {
+            pieces.extend(s.push((i * 160) as u64, c));
+        }
+        pieces.extend(s.finish());
+        let secs: Vec<f32> = pieces.iter().map(|p| p.pcm.len() as f32 / RATE as f32).collect();
+        let starts: Vec<f32> = pieces.iter().map(|p| p.start as f32 / RATE as f32).collect();
+        assert_eq!(pieces.len(), 3, "{secs:?} at {starts:?}");
+        assert!((starts[0] - 0.7).abs() < 0.1 && (secs[0] - 3.6).abs() < 0.15, "first piece: 0.3 s before the speech to 0.3 s after: {secs:?} at {starts:?}");
+        assert!((secs[1] - 15.0).abs() < 0.01 && !pieces[1].continues, "long talk cut at 15 s");
+        assert!(pieces[2].continues && (starts[2] - (starts[1] + 14.0)).abs() < 0.01, "the next piece overlaps by 1 s: {starts:?}");
+        // every sample of the long talk is in a piece
+        assert!(starts[2] + secs[2] >= 26.2 - 0.05, "{starts:?} {secs:?}"); // the talk ends at 26.2 s
+    }
+
+    #[test]
+    fn quiet_room_and_noise_floor() {
+        let mut s = Segmenter::default();
+        let noise: Vec<f32> = (0..RATE * 5).map(|i| 0.003 * ((i * 7919 % 1000) as f32 / 500.0 - 1.0)).collect();
+        assert!(s.push(0, &noise).is_empty() && s.finish().is_none(), "steady room noise is not speech");
+    }
+
+    #[test]
+    fn stitching_drops_repeated_words() {
+        assert_eq!(stitch("we moved the launch to Thursday", "Thursday afternoon, after lunch."), "afternoon, after lunch.");
+        assert_eq!(stitch("the figures are ready and the launch", "and the launch meeting moves"), "meeting moves");
+        assert_eq!(stitch("nothing in common", "Completely different."), "Completely different.");
+        assert_eq!(stitch("", "Hello."), "Hello.");
+    }
+}

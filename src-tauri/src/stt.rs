@@ -1,23 +1,45 @@
 //! Speech recognition on a dedicated worker thread, so the UI never waits on whisper.cpp.
+//!
+//! EsyMeet (plan 9.1): meeting pieces wait in their own queue behind dictation. The worker always takes a waiting
+//! dictation first, and a meeting piece being transcribed when a dictation arrives is stopped (whisper.cpp's abort
+//! hook) and done again afterwards, so a meeting never makes a dictation wait for more than a moment.
+use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
+use std::sync::Arc;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, WhisperState, WhisperVadContext, WhisperVadContextParams, WhisperVadParams};
 
 enum Job {
     Load { path: PathBuf, threads: i32, done: mpsc::Sender<Result<(), String>> },
     Threads(i32),
     Transcribe { pcm: Vec<f32>, prompt: String, lang: String, translate: bool, done: mpsc::Sender<Result<(String, String), String>> },
+    /// A meeting piece; `done` gets its text ("" for no speech).
+    Meeting { pcm: Vec<f32>, lang: String, done: MeetingDone },
 }
+
+pub type MeetingDone = Box<dyn FnOnce(Result<String, String>) + Send>;
+
+/// Threads for meeting pieces (study 8.0: a 10 s piece in about 1.3 s on 2 threads), leaving the rest of the PC free.
+const MEETING_THREADS: i32 = 2;
+/// Room after the speech in a shortened encoder window (study 8.0: 256 frames removed the repeated sentences).
+const MEETING_MARGIN: i32 = 256;
 
 #[derive(Clone)]
 pub struct Engine {
     tx: mpsc::Sender<Job>,
+    /// A dictation is waiting: a meeting piece in progress stops so it can go first.
+    waiting: Arc<AtomicBool>,
+    /// Meeting pieces sent and not yet finished (the "keeping up" figure).
+    queued: Arc<AtomicUsize>,
 }
 
 impl Engine {
     /// `vad_model`: the bundled Silero model. Without it, recordings are passed to Whisper untrimmed.
     pub fn spawn(vad_model: Option<PathBuf>) -> Engine {
         let (tx, rx) = mpsc::channel::<Job>();
+        let (waiting, queued) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+        let (w, q) = (waiting.clone(), queued.clone());
         std::thread::Builder::new()
             .name("speech".into())
             .spawn(move || {
@@ -28,7 +50,28 @@ impl Engine {
                     c.set_n_threads(1);
                     WhisperVadContext::new(p.to_str()?, c).inspect_err(|e| eprintln!("voice activity model not loaded: {e}")).ok()
                 });
-                for job in rx {
+                let mut meetings: VecDeque<Job> = VecDeque::new();
+                loop {
+                    // Everything sent so far: meeting pieces queue up; anything else (a dictation) goes first.
+                    let mut next = None;
+                    loop {
+                        match rx.try_recv() {
+                            Ok(j @ Job::Meeting { .. }) => meetings.push_back(j),
+                            Ok(j) => {
+                                next = Some(j);
+                                break;
+                            }
+                            Err(mpsc::TryRecvError::Empty) => break,
+                            Err(mpsc::TryRecvError::Disconnected) => return,
+                        }
+                    }
+                    let job = match next.or_else(|| meetings.pop_front()) {
+                        Some(j) => j,
+                        None => match rx.recv() {
+                            Ok(j) => j,
+                            Err(_) => return,
+                        },
+                    };
                     match job {
                         Job::Load { path, threads, done } => {
                             loaded = None; // free the old model before loading the new one
@@ -44,6 +87,7 @@ impl Engine {
                             }
                         }
                         Job::Transcribe { pcm, prompt, lang, translate, done } => {
+                            w.store(false, Ordering::SeqCst);
                             let r = match loaded.as_mut() {
                                 Some((_, state, threads)) => match speech_only(vad.as_mut(), &pcm) {
                                     Some(speech) => run(state, speech, *threads, &prompt, &lang, translate).map(|(t, l)| (clean(&t), l)),
@@ -53,11 +97,41 @@ impl Engine {
                             };
                             let _ = done.send(r);
                         }
+                        Job::Meeting { pcm, lang, done } => {
+                            let r = match loaded.as_mut() {
+                                Some((_, state, _)) => match speech_only(vad.as_mut(), &pcm) {
+                                    Some(speech) => run_meeting(state, speech, &lang, &w),
+                                    None => Ok(Some(String::new())),
+                                },
+                                None => Err("No speech model is loaded yet.".into()),
+                            };
+                            match r {
+                                Ok(None) => meetings.push_front(Job::Meeting { pcm, lang, done }), // stopped for a dictation: again later
+                                r => {
+                                    q.fetch_sub(1, Ordering::SeqCst);
+                                    done(r.map(|t| clean(&t.unwrap_or_default())));
+                                }
+                            }
+                        }
                     }
                 }
             })
             .expect("spawn speech thread");
-        Engine { tx }
+        Engine { tx, waiting, queued }
+    }
+
+    /// EsyMeet: queues a meeting piece (16 kHz mono) behind any dictation; `done` gets its text later, on the speech
+    /// thread. Never blocks.
+    pub fn meeting(&self, pcm: Vec<f32>, lang: &str, done: MeetingDone) {
+        self.queued.fetch_add(1, Ordering::SeqCst);
+        if self.tx.send(Job::Meeting { pcm, lang: lang.to_string(), done }).is_err() {
+            self.queued.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Meeting pieces waiting or in progress.
+    pub fn meeting_backlog(&self) -> usize {
+        self.queued.load(Ordering::SeqCst)
     }
 
     /// Blocks until the model is loaded and warmed up; call from a background thread.
@@ -75,6 +149,7 @@ impl Engine {
     /// "auto" or a language code; `translate`: write it in English. Returns the text and the language heard.
     pub fn transcribe(&self, pcm: Vec<f32>, prompt: &str, lang: &str, translate: bool) -> Result<(String, String), String> {
         let (done, rx) = mpsc::channel();
+        self.waiting.store(true, Ordering::SeqCst); // a meeting piece in progress stops for it
         self.tx.send(Job::Transcribe { pcm, prompt: prompt.to_string(), lang: lang.to_string(), translate, done }).map_err(|e| e.to_string())?;
         rx.recv().map_err(|e| e.to_string())?
     }
@@ -136,6 +211,41 @@ fn run(state: &mut WhisperState, pcm: &[f32], threads: i32, prompt: &str, lang: 
     let text: String = state.as_iter().map(|s| s.to_str_lossy().map(|c| c.into_owned()).unwrap_or_default()).collect();
     let heard = whisper_rs::get_lang_str(state.full_lang_id_from_state()).unwrap_or(lang).to_string();
     Ok((text.trim().to_string(), heard))
+}
+
+/// A meeting piece with study 8.0's settings: a window shortened to the piece plus MEETING_MARGIN, on MEETING_THREADS.
+/// Ok(None): stopped because a dictation is waiting.
+fn run_meeting(state: &mut WhisperState, pcm: &[f32], lang: &str, waiting: &Arc<AtomicBool>) -> Result<Option<String>, String> {
+    let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+    p.set_n_threads(MEETING_THREADS);
+    p.set_language(Some(lang));
+    p.set_no_context(true);
+    p.set_suppress_blank(true);
+    p.set_suppress_nst(true);
+    p.set_print_progress(false);
+    p.set_print_realtime(false);
+    p.set_print_special(false);
+    p.set_print_timestamps(false);
+    let secs = pcm.len() as f64 / 16000.0;
+    if secs < 30.0 {
+        p.set_audio_ctx(((secs / 30.0 * 1500.0).ceil() as i32 + MEETING_MARGIN).min(1500));
+    }
+    // Not set_abort_callback_safe: in whisper-rs 0.16 it reads its closure through the wrong pointer type, so it
+    // returned garbage and cancelled most meeting pieces ("failed to encode", found in testing 1 Dec). The plain hook
+    // reads the engine's own flag, which outlives this call.
+    unsafe extern "C" fn stop_for_dictation(flag: *mut std::ffi::c_void) -> bool {
+        unsafe { (*(flag as *const AtomicBool)).load(Ordering::SeqCst) }
+    }
+    unsafe {
+        p.set_abort_callback(Some(stop_for_dictation));
+        p.set_abort_callback_user_data(Arc::as_ptr(waiting) as *mut std::ffi::c_void);
+    }
+    let r = state.full(p, pcm);
+    if waiting.load(Ordering::SeqCst) {
+        return Ok(None);
+    }
+    r.map_err(|e| format!("Transcription failed: {e}"))?;
+    Ok(Some(state.as_iter().map(|s| s.to_str_lossy().map(|c| c.into_owned()).unwrap_or_default()).collect::<String>().trim().to_string()))
 }
 
 /// Speech runs below normal priority so the app being dictated into stays responsive.

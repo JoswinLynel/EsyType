@@ -647,3 +647,9 @@ textarea.over { border-color: var(--et-red); }
 .meet-warn { color: var(--et-amber-text, var(--et-text-2)); }
 @media (prefers-reduced-motion: reduce) { .meet-meter span { transition: none; } }
 @media (forced-colors: active) { .meet-meter { border: 1px solid CanvasText; } .meet-meter span { forced-color-adjust: none; background: Highlight; } }
+/* EsyMeet transcript (9.1): who, when, what; one line per piece */
+.meet-lines { list-style: none; margin: 8px 0 16px; padding: 0; display: grid; gap: 8px; max-height: 360px; overflow-y: auto; }
+.meet-line { display: grid; grid-template-columns: 64px 48px 1fr; gap: 10px; align-items: baseline; }
+.meet-who { font-weight: 600; font-size: 13px; }
+.meet-at { font: 12px var(--et-font-mono); color: var(--et-text-3); font-variant-numeric: tabular-nums; }
+.meet-text { min-width: 0; overflow-wrap: anywhere; }
