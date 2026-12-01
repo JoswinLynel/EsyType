@@ -194,7 +194,7 @@ function App() {
               </header>
             )}
             {page === "dictation" ? <Home status={status} engine={engine} openSettings={(at) => openSettings(at)} go={setPage} />
-              : page === "meet" ? <MeetPage />
+              : page === "meet" ? <MeetPage settings={status.settings} />
               : page === "insights" ? <InsightsPage settings={status.settings} save={save} />
               : page === "history" ? <HistoryPage settings={status.settings} {...db} openPrivacy={() => openSettings("privacy")}
                 tryIt={() => { setPage("scratchpad"); focusField("note-text"); }} />

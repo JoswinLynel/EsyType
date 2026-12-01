@@ -74,6 +74,9 @@ pub struct Settings {
     pub meet_detect: bool,
     /// EsyMeet: meeting apps (meeting_detect::APPS keys) that never prompt. Discord is off by default.
     pub meet_off: Vec<String>,
+    /// EsyMeet: how transcripts name the microphone side and the PC-sound side (9.3); empty: "You" and "Others".
+    pub meet_you: String,
+    pub meet_others: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -169,6 +172,8 @@ impl Default for Settings {
             double_tap: true,
             meet_detect: true,
             meet_off: crate::meeting_detect::default_off(),
+            meet_you: String::new(),
+            meet_others: String::new(),
         }
     }
 }

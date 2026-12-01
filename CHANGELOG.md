@@ -4,6 +4,17 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-01: EsyMeet 9.3, echo check and side names (test build, not released)
+
+- **Echo skipped:** without headphones the microphone hears the speakers. A microphone piece whose loudness follows the PC sound's (within 0.5 s) is echo and is not transcribed. The page says how many pieces were skipped and recommends headphones.
+- **Names:** Settings > Meetings > *Names in transcripts* renames "You" and "Others", on every meeting's transcript.
+- **Tests:**
+  - Unit 77/77.
+  - New echo suite 8/8 at 150 ms and 350 ms delay: echo scored 0.92–0.93 and was skipped. Your voice scored 0.00 and was kept, and your words said over the others (0.59–0.62) were kept too.
+  - The echo is simulated: a real-room check is still to do.
+  - Affected suites passed.
+- Record: `docs/testing/2026-12-01-esymeet-9.3-echo-and-names.md`.
+
 ### 2026-12-01: EsyMeet 9.2, saved transcripts and crash recovery (test build, not released)
 
 - **Saved as it goes:** each transcript line is saved as soon as it is transcribed (database v11, `meeting_lines`). Past meetings open their transcript from Recent meetings.

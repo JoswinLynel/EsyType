@@ -14,6 +14,7 @@ mod sound;
 mod keyhook;
 mod meeting_detect;
 mod meet_segment;
+mod meet_echo;
 mod clean;
 mod dictionary;
 mod vocabulary;
@@ -500,6 +501,8 @@ struct Session {
     part: u32,
     /// Time recorded by the parts already stopped.
     recorded: Duration,
+    /// Microphone pieces skipped as echo of the PC sound (9.3).
+    echo: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Session {
@@ -581,8 +584,9 @@ fn queue_piece(app: &AppHandle, meeting: i64, side: usize, offset_ms: u64, p: me
 }
 
 /// Records a part of a session (a Start or a Resume), cutting each side into pieces at pauses (meet_segment) and
-/// queueing them for transcription behind any dictation. `offset`: time recorded before this part.
-fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration) -> Result<capture::Capture, String> {
+/// queueing them for transcription behind any dictation. `offset`: time recorded before this part. Microphone pieces
+/// that are echo of the PC sound are skipped and counted in `echo` (9.3).
+fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration, echo: Arc<std::sync::atomic::AtomicUsize>) -> Result<capture::Capture, String> {
     let mic = app.state::<Shared>().settings.lock().unwrap().mic.clone();
     let dir = meeting_audio_dir().join(id.to_string()).join(format!("part-{part}"));
     let (tap, rx) = std::sync::mpsc::channel();
@@ -593,15 +597,41 @@ fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration) -> Result<
     let app = app.clone();
     std::thread::spawn(move || {
         let mut seg = [meet_segment::Segmenter::default(), meet_segment::Segmenter::default()];
-        let send = |i: usize, p: meet_segment::Piece| {
+        let mut pc = meet_echo::Envelope::default();
+        // Microphone pieces wait until the PC sound around them has arrived (it can lag), or 3 s more microphone sound
+        // has (no PC sound at all), then the echo check.
+        let mut held = std::collections::VecDeque::<meet_segment::Piece>::new();
+        let mut mic_at = 0u64;
+        let queue = |i: usize, p: meet_segment::Piece| {
             let (start, pr) = (p.start, pruner.clone());
-            pruner.add(i, start);
             queue_piece(&app, id, i, offset_ms, p, move || pr.done(i, start));
+        };
+        let check = |p: meet_segment::Piece, pc: &meet_echo::Envelope| {
+            let score = meet_echo::score(p.start, &p.pcm, pc);
+            trace!("microphone piece at {:.1} s: echo score {score:.2}", (offset_ms + p.start * 1000 / meet_segment::RATE as u64) as f64 / 1000.0);
+            if score >= meet_echo::THRESHOLD {
+                echo.fetch_add(1, Ordering::SeqCst);
+                pruner.done(0, p.start);
+            } else {
+                queue(0, p);
+            }
         };
         for (src, at, v) in rx {
             let i = src as usize;
+            if i == 1 {
+                pc.push(at, &v);
+            } else {
+                mic_at = at + v.len() as u64;
+            }
             for p in seg[i].push(at, &v) {
-                send(i, p);
+                pruner.add(i, p.start);
+                if i == 0 { held.push_back(p) } else { queue(1, p) }
+            }
+            while held.front().is_some_and(|p| {
+                let end = p.start + p.pcm.len() as u64;
+                pc.covered() >= end + meet_echo::REACH || mic_at >= end + 3 * meet_segment::RATE as u64
+            }) {
+                check(held.pop_front().unwrap(), &pc);
             }
             pruner.consumed[i].store(seg[i].position(), Ordering::SeqCst);
             pruner.prune(i);
@@ -609,11 +639,27 @@ fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration) -> Result<
         // the part ended (Pause or Stop): what is left of each side
         for (i, s) in seg.iter_mut().enumerate() {
             if let Some(p) = s.finish() {
-                send(i, p);
+                pruner.add(i, p.start);
+                if i == 0 { held.push_back(p) } else { queue(1, p) }
             }
+        }
+        for p in held {
+            check(p, &pc);
         }
     });
     Ok(c)
+}
+
+/// A part's audio files of one side ("mic" or "system") that are still on disk, in order: (file number, samples).
+fn leftover_pieces(part: &std::path::Path, side: &str) -> Vec<(u64, Vec<f32>)> {
+    let mut files: Vec<_> = std::fs::read_dir(part).into_iter().flatten().flatten().map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&format!("{side}-")) && n.ends_with(".f32")))
+        .collect();
+    files.sort();
+    files.iter().map(|f| {
+        let n = f.file_stem().and_then(|s| s.to_str()).and_then(|s| s.rsplit('-').next()).and_then(|s| s.parse().ok()).unwrap_or(0);
+        (n, std::fs::read(f).unwrap_or_default().chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+    }).collect()
 }
 
 /// After a crash (9.2): transcribes the audio left in interrupted sessions' folders, skipping what each side already
@@ -649,24 +695,23 @@ fn finish_leftovers(app: &AppHandle) {
             parts.sort();
             for (k, (offset_ms, part)) in parts.iter().enumerate() {
                 let (offset_ms, until) = (*offset_ms, parts.get(k + 1).map_or(i64::MAX, |p| p.0 as i64));
+                // the PC sound left in this part, for the echo check (deleted files count as silence: kept)
+                let mut pc = meet_echo::Envelope::default();
+                for (n, pcm) in leftover_pieces(part, "system") {
+                    pc.push(n * MEET_PIECE, &pcm);
+                }
                 for (i, file) in ["mic", "system"].iter().enumerate() {
                     let done_ms = with_history(&app, |h| h.meeting_done_until(id, SIDES[i], offset_ms as i64, until)).unwrap_or(0).max(0) as u64;
                     let skip = done_ms.saturating_sub(offset_ms) * meet_segment::RATE as u64 / 1000; // already transcribed
-                    let mut pieces: Vec<_> = std::fs::read_dir(part).into_iter().flatten().flatten().map(|e| e.path())
-                        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&format!("{file}-")) && n.ends_with(".f32")))
-                        .collect();
-                    pieces.sort();
                     let mut seg = meet_segment::Segmenter::default();
                     let mut out = Vec::new();
-                    for f in pieces {
-                        let n: u64 = f.file_stem().and_then(|s| s.to_str()).and_then(|s| s.rsplit('-').next()).and_then(|s| s.parse().ok()).unwrap_or(0);
-                        let pcm: Vec<f32> = std::fs::read(&f).unwrap_or_default().chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+                    for (n, pcm) in leftover_pieces(part, file) {
                         let at = n * MEET_PIECE;
                         let from = skip.saturating_sub(at).min(pcm.len() as u64) as usize;
                         out.extend(seg.push(at + from as u64, &pcm[from..]));
                     }
                     out.extend(seg.finish());
-                    for p in out {
+                    for p in out.into_iter().filter(|p| i == 1 || meet_echo::score(p.start, &p.pcm, &pc) < meet_echo::THRESHOLD) {
                         left.fetch_add(1, Ordering::SeqCst);
                         let t = tidy.clone();
                         queue_piece(&app, id, i, offset_ms, p, t);
@@ -698,7 +743,8 @@ fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
         None => "Meeting".to_string(),
     };
     let id = with_history(app, |h| h.meeting_start(&title, app_name))?;
-    let capture = match record_part(app, id, 0, Duration::ZERO) {
+    let echo = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let capture = match record_part(app, id, 0, Duration::ZERO, echo.clone()) {
         Ok(c) => c,
         Err(e) => {
             let _ = with_history(app, |h| h.meeting_finish(id, 0));
@@ -706,7 +752,7 @@ fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
         }
     };
     trace!("meeting started");
-    *session = Some(Session { id, app: app_name.map(str::to_string), capture: Some(capture), part: 0, recorded: Duration::ZERO });
+    *session = Some(Session { id, app: app_name.map(str::to_string), capture: Some(capture), part: 0, recorded: Duration::ZERO, echo });
     drop(session);
     shared.meeting_live.store(true, Ordering::SeqCst);
     set_tray(app, "hidden");
@@ -754,7 +800,7 @@ fn meet_resume(app: AppHandle) -> Result<(), String> {
     let s = guard.as_mut().ok_or("No meeting is being transcribed.")?;
     if s.capture.is_none() {
         s.part += 1;
-        s.capture = Some(record_part(&app, s.id, s.part, s.recorded)?);
+        s.capture = Some(record_part(&app, s.id, s.part, s.recorded, s.echo.clone())?);
     }
     let (id, ms) = (s.id, s.recorded.as_millis() as i64);
     drop(guard);
@@ -798,7 +844,7 @@ fn meet_state(app: AppHandle) -> serde_json::Value {
         "status": if s.capture.is_some() { "recording" } else { "paused" },
         "id": s.id, "app": s.app, "elapsed_ms": s.elapsed().as_millis() as u64,
         "you": src(0), "others": src(1),
-        "lines": lines, "behind": shared.engine.meeting_backlog(),
+        "lines": lines, "behind": shared.engine.meeting_backlog(), "echo": s.echo.load(Ordering::SeqCst),
     })
 }
 

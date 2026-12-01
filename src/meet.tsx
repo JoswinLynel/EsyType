@@ -2,11 +2,14 @@ import { Fragment, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Empty, Icon, toastError } from "./ui";
+import type { Settings } from "./settings";
 
 /** One side of the meeting, as the session reports it. */
 type Side = { device: string | null; level: number; live: boolean; note: string | null };
 type Line = { source: "you" | "others"; start_ms: number; text: string };
-type State = { status: "idle" } | { status: "recording" | "paused"; id: number; app: string | null; elapsed_ms: number; you: Side; others: Side; lines: Line[]; behind: number };
+type State = { status: "idle" } | { status: "recording" | "paused"; id: number; app: string | null; elapsed_ms: number; you: Side; others: Side; lines: Line[]; behind: number; echo: number };
+/** What the transcript calls each side (Settings > Meetings, 9.3). */
+type Names = { you: string; others: string };
 type Meeting = { id: number; title: string; app: string | null; started_at: number; ended_at: number | null; duration_ms: number; status: string };
 
 const clock = (ms: number) => {
@@ -37,12 +40,12 @@ function Meter({ label, side }: { label: string; side: Side }) {
 }
 
 /** A transcript: who, minutes:seconds into the meeting, and what was said. */
-function Lines({ lines, live }: { lines: Line[]; live?: boolean }) {
+function Lines({ lines, names, live }: { lines: Line[]; names: Names; live?: boolean }) {
   return (
     <ol className="meet-lines" aria-label="Transcript" aria-live={live ? "polite" : undefined}>
       {lines.map((l, i) => (
         <li key={i} className="meet-line">
-          <span className="meet-who">{l.source === "you" ? "You" : "Others"}</span>
+          <span className="meet-who">{names[l.source]}</span>
           <span className="meet-at">{clock(l.start_ms)}</span>
           <span className="meet-text">{l.text}</span>
         </li>
@@ -53,7 +56,8 @@ function Lines({ lines, live }: { lines: Line[]; live?: boolean }) {
 
 /** EsyMeet (plan 8.3): start, pause and stop a meeting session; its time and both sides' levels while it runs; the
  *  latest sessions, each with its saved transcript (9.2). No audio is kept. */
-export function MeetPage() {
+export function MeetPage({ settings }: { settings: Settings }) {
+  const names: Names = { you: settings.meet_you.trim() || "You", others: settings.meet_others.trim() || "Others" };
   const [st, setSt] = useState<State>({ status: "idle" });
   const [list, setList] = useState<Meeting[]>([]);
   const [open, setOpen] = useState<{ id: number; lines: Line[] } | null>(null);
@@ -83,6 +87,7 @@ export function MeetPage() {
           <h2>Transcribe a meeting</h2>
           <p className="small">EsyMeet listens to your microphone (You) and to what your PC plays (Others), on this PC only. Let people know you're transcribing.</p>
           <p className="small">The transcript is saved on this PC as the meeting runs. No audio is kept.</p>
+          <p className="small">Use headphones if you can. Through speakers your microphone also hears the others; EsyMeet skips that echo, but headphones keep your side clean.</p>
           <div className="row"><button className="btn primary" onClick={() => act("meet_session_start")}>Start transcription</button></div>
         </section>
       ) : (
@@ -93,11 +98,12 @@ export function MeetPage() {
             <span className="meet-clock" aria-label={`Time recorded ${clock(st.elapsed_ms)}`}>{clock(st.elapsed_ms)}</span>
           </div>
           <div className="meet-sides">
-            <Meter label="You" side={st.you} />
-            <Meter label="Others" side={st.others} />
+            <Meter label={names.you} side={st.you} />
+            <Meter label={names.others} side={st.others} />
           </div>
           {st.behind > 2 && <p className="small" role="status">Catching up: {st.behind} pieces waiting.</p>}
-          <Lines lines={st.lines} live />
+          {st.echo > 0 && <p className="small" role="status">Echo skipped: {st.echo} {st.echo === 1 ? "piece" : "pieces"} where your microphone heard the speakers.</p>}
+          <Lines lines={st.lines} names={names} live />
           <div className="row">
             {st.status === "recording"
               ? <button className="btn" onClick={() => act("meet_pause")}>Pause</button>
@@ -123,7 +129,7 @@ export function MeetPage() {
               </li>
               {open?.id === m.id && (
                 <li className="meet-past">
-                  {open.lines.length ? <Lines lines={open.lines} /> : <p className="small">Nothing was transcribed in this meeting.</p>}
+                  {open.lines.length ? <Lines lines={open.lines} names={names} /> : <p className="small">Nothing was transcribed in this meeting.</p>}
                 </li>
               )}
               </Fragment>
