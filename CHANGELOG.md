@@ -4,7 +4,14 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
-### 2026-12-02: The EsyMeet card, smooth waves, and a freeze fixed (test build, not released)
+## 0.7.1 (2026-12-02)
+
+The EsyMeet card in every state with smooth waves in the pill's colours, and a fix for a window freeze when a meeting was stopped and another started straight away.
+
+- **Installed on the owner's PC** over 0.7.0 after a checked backup (`D:\EsyAI\EsyType\backups\before-0.7.1 2026-12-02 1603`): database v11 intact (integrity ok), 23 dictations and 2 meetings kept, settings byte-for-byte unchanged, start with Windows kept.
+- **Download:** `download/EsyType_0.7.1_x64-setup.exe`, SHA-256 `e43b1ea8fdfa8e3745a1cf608b082f9ca6f06cced748238d7e023723309c9f06`.
+
+### 2026-12-02: The EsyMeet card, smooth waves, and a freeze fixed
 
 - **One EsyMeet card in every state** (owner, after the Mac design):
   - the "EsyMeet" title gets a Beta badge, and one line says what it does;
