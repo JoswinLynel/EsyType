@@ -42,14 +42,14 @@ function Wave({ label, side, dots }: { label: string; side: Side; dots: React.Re
   );
 }
 
-/** Moves both waves while recording: reads the two levels 20 times a second and scales each dot (a GPU transform,
+/** Moves both waves while recording: reads the two levels 20 times a second and stretches each round dot (a GPU transform,
  *  no layout), newest on the right. Back to still dots when recording stops. */
 function useWaves(live: boolean) {
   const you = useRef<HTMLSpanElement>(null), others = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const hist = [Array(WAVE).fill(0), Array(WAVE).fill(0)];
     const draw = () => [you, others].forEach((r, k) => r.current?.querySelectorAll("i").forEach((el, i) => {
-      el.style.transform = `scaleY(${Math.max(3, Math.min(1, hist[k][i] * 8) * 24) / 24})`;
+      el.style.transform = `scaleY(${1 + Math.min(1, hist[k][i] * 8) * 7})`; // a 3 px dot, up to 24 px tall
     }));
     draw();
     if (!live) return;

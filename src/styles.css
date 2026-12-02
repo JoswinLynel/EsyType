@@ -669,7 +669,7 @@ textarea.over { border-color: var(--et-red); }
 .meet-sides { display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: center; }
 .meet-side { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .meet-wave { display: flex; align-items: center; gap: 3px; height: 24px; }
-.meet-wave i { width: 3px; height: 24px; border-radius: 2px; background: var(--et-wave); opacity: 0.55; transform: scaleY(0.125); transition: transform 90ms ease-out; will-change: transform; }
+.meet-wave i { width: 3px; height: 3px; border-radius: 50%; background: var(--et-wave); opacity: 0.55; transition: transform 90ms ease-out; will-change: transform; }   /* round when still */
 .meet-card.on .meet-wave i { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .meet-wave i { transition: none; } }
 .meet-ask { border-top: 1px solid var(--et-border); padding-top: 14px; margin-top: 2px; }

@@ -4,6 +4,12 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-02: Round dots in the EsyMeet waves (test build, not released)
+
+- **Checked the GitHub download end to end:** the README link downloaded the whole installer, its SHA-256 matched the README, and it installed over the owner's copy in the same folder (checked backup first; data and settings kept). The app opened with the EsyMeet card and the glass setting. Only one EsyType is installed. The downloaded file was deleted afterwards.
+- **Found and fixed:** in 0.7.1 the still waves showed small dashes instead of round dots, because each dot was a squashed bar. Each dot is now a round 3 px dot that stretches up to 24 px with the voice, still by GPU transform.
+- **Tests:** session 21/21, theme 67/67.
+
 ## 0.7.1 (2026-12-02)
 
 The EsyMeet card in every state with smooth waves in the pill's colours, and a fix for a window freeze when a meeting was stopped and another started straight away.
