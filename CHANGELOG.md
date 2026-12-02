@@ -4,7 +4,14 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
-### 2026-12-02: Round dots in the EsyMeet waves (test build, not released)
+## 0.7.2 (2026-12-02)
+
+Round dots in the EsyMeet waves, as in the design.
+
+- **Installed on the owner's PC** over 0.7.1 after a checked backup (`D:\EsyAI\EsyType\backups\before-0.7.2 2026-12-02 1946`): database v11 intact (integrity ok), 24 dictations and 2 meetings kept, settings byte-for-byte unchanged, start with Windows kept.
+- **Download:** `download/EsyType_0.7.2_x64-setup.exe`, SHA-256 `d8243e049b5619e41fd2741456155fd76ffa39c7a1daa81d55e3a4b93358fa7a`.
+
+### 2026-12-02: Round dots in the EsyMeet waves
 
 - **Checked the GitHub download end to end:** the README link downloaded the whole installer, its SHA-256 matched the README, and it installed over the owner's copy in the same folder (checked backup first; data and settings kept). The app opened with the EsyMeet card and the glass setting. Only one EsyType is installed. The downloaded file was deleted afterwards.
 - **Found and fixed:** in 0.7.1 the still waves showed small dashes instead of round dots, because each dot was a squashed bar. Each dot is now a round 3 px dot that stretches up to 24 px with the voice, still by GPU transform.
