@@ -4,7 +4,15 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
-### 2026-12-02: EsyType runs on other Windows laptops (test build, not released)
+## 0.7.3 (2026-12-02)
+
+EsyType runs on other Windows laptops: no Visual C++ Redistributable needed, and transcription built for AVX2 rather than the build PC's AVX-512.
+
+- **Installed on the owner's PC** over 0.7.2 after a checked backup (`D:\EsyAI\EsyType\backups\before-0.7.3 2026-12-02 2222`): database v11 intact (integrity ok), 26 dictations and 2 meetings kept, settings byte-for-byte unchanged, start with Windows kept; the speech model loads (Local · Base · 4 threads).
+- **Release program checked:** needs no MSVCP140 or VCRUNTIME140 DLL (dumpbin); whisper.cpp compiled for AVX2 (no AVX-512).
+- **Download:** `download/EsyType_0.7.3_x64-setup.exe`, SHA-256 `9b44903f50a5930a90b3d1a5ffc9ef4e6465fe10af5520a8dc5ac7f613b13c2d`.
+
+### 2026-12-02: EsyType runs on other Windows laptops
 
 - **Fixed: "MSVCP140.dll was not found"** on a PC without Microsoft's Visual C++ Redistributable (owner, on another laptop with 0.7.1). The C/C++ runtime is now built into esytype.exe: Rust with `crt-static`, whisper.cpp with `/MT`. The program needs only Windows' own DLLs, including the Universal C Runtime every Windows 10 and 11 PC has.
 - **Fixed: transcription would have crashed on most other laptops.** whisper.cpp was built for the build PC's processor (`GGML_NATIVE`), which used AVX-512. Most laptops lack it: Intel 12th gen and later, and AMD before Zen 4.
