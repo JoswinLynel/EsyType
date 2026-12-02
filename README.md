@@ -6,13 +6,13 @@
 Hold a shortcut, speak, release. Your words are turned into text on your own PC and typed wherever your cursor is.<br>
 No account, no cloud, no subscription, no usage limit.</p>
 
-<p align="center"><a href="download/EsyType_0.7.0_x64-setup.exe"><b>⬇ Download EsyType 0.7.0 for Windows</b></a> (5.8 MB, 64-bit Windows 10 or 11)</p>
+<p align="center"><a href="https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.7.0_x64-setup.exe"><b>⬇ Download EsyType 0.7.0 for Windows</b></a> (5.8 MB, 64-bit Windows 10 or 11)</p>
 
 ![EsyType: hold the shortcut, speak, release](docs/images/dictation-ctrl-space-0.5.0.png)
 
 ## Install
 
-1. Download [`EsyType_0.7.0_x64-setup.exe`](download/EsyType_0.7.0_x64-setup.exe) (on the file's page, press the download button).
+1. Download [`EsyType_0.7.0_x64-setup.exe`](https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.7.0_x64-setup.exe). The link downloads it straight away.
 2. Run it. The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**.
 3. EsyType installs for your Windows account only. No administrator rights are needed.
 4. On first start, EsyType asks you to pick a speech model and downloads it once. After that it works fully offline.
