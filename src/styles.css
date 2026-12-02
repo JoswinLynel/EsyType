@@ -16,6 +16,7 @@
   --et-accent-soft: rgba(107, 63, 212, 0.1);
   --et-green: #166534;
   --et-amber: #8a5206;
+  --et-wave: linear-gradient(to top, #27669a, #5b4fb8 50%, #b06a1c);   /* the pill's blue and amber, deep enough for a light card */
   --et-red: #b91c1c;
   --et-red-fill: #b91c1c;                      /* behind white text */
   --et-glass-1: rgba(255, 255, 255, 0.72);      /* glass-strong */
@@ -62,6 +63,7 @@
     --et-accent-soft: rgba(131, 80, 232, 0.18);
     --et-green: #4ade80;
     --et-amber: #f2b04a;
+    --et-wave: linear-gradient(to top, #27669a, #ffffff 45%, #dfa164);   /* the pill's wave */
     --et-red: #f87171;
     --et-red-fill: #dc2626;
     --et-glass-1: rgba(20, 20, 26, 0.7);
@@ -652,16 +654,27 @@ textarea.over { border-color: var(--et-red); }
 .meet-title { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; }
 @media (forced-colors: active) { .meet-icon { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; } }
 
-/* EsyMeet page (plan 8.3): the session's state, time and a level meter per side */
-.meet-live-head { display: flex; align-items: center; gap: 10px; }
-.meet-clock { margin-left: auto; font: 600 22px var(--et-font-mono); font-variant-numeric: tabular-nums; }
-.meet-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 16px 0; }
-.meet-side { display: grid; gap: 6px; min-width: 0; }
-.meet-side-head { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
-.meet-side-head .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meet-meter { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--et-text-1) 12%, transparent); overflow: hidden; }
-.meet-meter span { display: block; height: 100%; border-radius: 4px; background: var(--et-accent); transition: width 120ms linear; }
-.meet-warn { color: var(--et-amber-text, var(--et-text-2)); }
+/* EsyMeet page: one card in every state (owner, 2 Dec, after the Mac design): the time large, Start or Pause and Stop,
+   each side's level as a row of dots, the live transcript, and the ask-when-a-call-starts switch */
+.beta { display: inline-block; vertical-align: middle; margin-left: 14px; padding: 3px 10px; border: 1.5px solid var(--et-amber); border-radius: 9999px;
+  color: var(--et-amber); font: 600 12px/1.2 var(--et-font-ui, inherit); font-style: normal; letter-spacing: 1.5px; text-transform: uppercase; }
+.meet-card { display: grid; gap: 18px; }
+.meet-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.meet-top .pill-dot { background: color-mix(in srgb, var(--et-text-1) 40%, transparent); width: 10px; height: 10px; }
+.meet-top .pill-dot.rec { background: #ef4444; }
+.meet-clock { font: 600 42px/1 var(--et-font-ui); font-variant-numeric: tabular-nums; letter-spacing: -0.5px; }
+.meet-state { color: var(--et-text-2); }
+.meet-buttons { margin-left: auto; display: flex; gap: 8px; }
+.meet-go { border-radius: 9999px; padding-left: 22px; padding-right: 22px; }
+.meet-sides { display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: center; }
+.meet-side { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.meet-wave { display: flex; align-items: center; gap: 3px; height: 24px; }
+.meet-wave i { width: 3px; height: 24px; border-radius: 2px; background: var(--et-wave); opacity: 0.55; transform: scaleY(0.125); transition: transform 90ms ease-out; will-change: transform; }
+.meet-card.on .meet-wave i { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .meet-wave i { transition: none; } }
+.meet-ask { border-top: 1px solid var(--et-border); padding-top: 14px; margin-top: 2px; }
+.meet-warn { color: var(--et-amber); }
+.meet-card .meet-lines { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .meet-meter span { transition: none; } }
 @media (forced-colors: active) { .meet-meter { border: 1px solid CanvasText; } .meet-meter span { forced-color-adjust: none; background: Highlight; } }
 /* EsyMeet transcript (9.1): who, when, what; one line per piece */

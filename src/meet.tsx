@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ask, Empty, exported, Icon, NoMatch, SearchBox, toast, toastError } from "./ui";
+import { ask, Empty, exported, Icon, NoMatch, SearchBox, Switch, toast, toastError } from "./ui";
 import type { Settings } from "./settings";
 
 /** One side of the meeting, as the session reports it. */
@@ -22,21 +22,44 @@ const length = (ms: number) => {
 };
 const when = (t: number) => new Date(t).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
-/** A level meter for one side: speech RMS is about 0.02-0.1, shown ×8 like the pill. */
-function Meter({ label, side }: { label: string; side: Side }) {
-  const v = Math.min(1, side.level * 8);
+/** Dots in a side's wave: its last few seconds of level, newest on the right. */
+const WAVE = 32;
+const IDLE: Side = { device: null, level: 0, live: true, note: null };
+
+/** One side's level as a row of dots that rise with speech (speech RMS is about 0.02-0.1, shown ×8 like the pill).
+ *  Still dots while nothing is recorded: the microphone is not opened before Start. */
+function Wave({ label, side, dots }: { label: string; side: Side; dots: React.RefObject<HTMLSpanElement | null> }) {
+  // The dots change 20 times a second, drawn directly (useWaves), never through React or the accessibility tree: a
+  // meter that fast only floods screen readers, and re-rendering the page that often froze UI Automation in tests.
   return (
     <div className="meet-side">
-      <div className="meet-side-head">
-        <span className="switch-title">{label}</span>
-        <span className="small">{side.live ? side.device : "Not available"}</span>
-      </div>
-      <div className="meet-meter" role="meter" aria-label={`${label} level`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v * 100)}>
-        <span style={{ width: `${Math.round(v * 100)}%` }} />
-      </div>
-      {!side.live && side.note && <p className="small meet-warn">{side.note}</p>}
+      <span className="switch-title">{label}{side.device && <span className="sr-only">, {side.device}</span>}</span>
+      <span ref={dots} className="meet-wave" aria-hidden="true" title={side.device ?? undefined}>
+        {Array.from({ length: WAVE }, (_, i) => <i key={i} />)}
+      </span>
+      {!side.live && <span className="small meet-warn">{side.note ?? "Not available"}</span>}
     </div>
   );
+}
+
+/** Moves both waves while recording: reads the two levels 20 times a second and scales each dot (a GPU transform,
+ *  no layout), newest on the right. Back to still dots when recording stops. */
+function useWaves(live: boolean) {
+  const you = useRef<HTMLSpanElement>(null), others = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const hist = [Array(WAVE).fill(0), Array(WAVE).fill(0)];
+    const draw = () => [you, others].forEach((r, k) => r.current?.querySelectorAll("i").forEach((el, i) => {
+      el.style.transform = `scaleY(${Math.max(3, Math.min(1, hist[k][i] * 8) * 24) / 24})`;
+    }));
+    draw();
+    if (!live) return;
+    const t = setInterval(() => invoke<[number, number]>("meet_levels").then((l) => {
+      l.forEach((v, k) => { hist[k].shift(); hist[k].push(v); });
+      draw();
+    }).catch(() => {}), 50);
+    return () => { clearInterval(t); hist.forEach((h) => h.fill(0)); draw(); };
+  }, [live]);
+  return [you, others] as const;
 }
 
 /** A transcript: who, minutes:seconds into the meeting, and what was said. */
@@ -56,7 +79,7 @@ function Lines({ lines, names, live }: { lines: Line[]; names: Names; live?: boo
 
 /** EsyMeet (plan 8.3): start, pause and stop a meeting session; its time and both sides' levels while it runs; the
  *  latest sessions, each with its saved transcript (9.2). No audio is kept. */
-export function MeetPage({ settings }: { settings: Settings }) {
+export function MeetPage({ settings, save: saveSetting }: { settings: Settings; save: (p: Partial<Settings>) => unknown }) {
   const names: Names = { you: settings.meet_you.trim() || "You", others: settings.meet_others.trim() || "Others" };
   const [st, setSt] = useState<State>({ status: "idle" });
   const [list, setList] = useState<Meeting[]>([]);
@@ -91,38 +114,36 @@ export function MeetPage({ settings }: { settings: Settings }) {
   const act = (cmd: string) => invoke(cmd).then(refresh).catch(toastError);
   // The open session is shown above, live; the list is the ones before it.
   const past = st.status === "idle" ? list : list.filter((m) => m.id !== st.id);
+  const live = st.status !== "idle";
+  const [youDots, othersDots] = useWaves(live);
   return (
     <>
-      {st.status === "idle" ? (
-        <section className="panel meet-start">
-          <h2>Transcribe a meeting</h2>
-          <p className="small">EsyMeet listens to your microphone (You) and to what your PC plays (Others), on this PC only.</p>
-          <p className="small">The transcript is saved on this PC as the meeting runs. No audio is kept.</p>
-          <p className="small">Use headphones if you can. Through speakers your microphone also hears the others; EsyMeet skips that echo, but headphones keep your side clean.</p>
-          <div className="row"><button className="btn primary" onClick={() => act("meet_session_start")}>Start transcription</button></div>
-        </section>
-      ) : (
-        <section className="panel meet-live" aria-label="Meeting in progress">
-          <div className="meet-live-head">
-            <span className={"pill-dot " + (st.status === "recording" ? "rec" : "")} aria-hidden="true" />
-            <span className="switch-title">{st.status === "recording" ? "Recording" : "Paused"}{st.app ? ` · ${st.app}` : ""}</span>
-            <span className="meet-clock" aria-label={`Time recorded ${clock(st.elapsed_ms)}`}>{clock(st.elapsed_ms)}</span>
-          </div>
-          <div className="meet-sides">
-            <Meter label={names.you} side={st.you} />
-            <Meter label={names.others} side={st.others} />
-          </div>
-          {st.behind > 2 && <p className="small" role="status">Catching up: {st.behind} pieces waiting.</p>}
-          {st.echo > 0 && <p className="small" role="status">Echo skipped: {st.echo} {st.echo === 1 ? "piece" : "pieces"} where your microphone heard the speakers.</p>}
-          <Lines lines={st.lines} names={names} live />
-          <div className="row">
-            {st.status === "recording"
-              ? <button className="btn" onClick={() => act("meet_pause")}>Pause</button>
-              : <button className="btn" onClick={() => act("meet_resume")}>Resume</button>}
-            <button className="btn primary" onClick={() => act("meet_stop")}>Stop</button>
-          </div>
-        </section>
-      )}
+      {/* One card in every state (owner, 2 Dec): the time, Start or Pause and Stop, both sides' waves, the live
+          transcript while recording, and whether to ask when a call starts. */}
+      <section className={"panel meet-card" + (live ? " on" : "")} aria-label={live ? "Meeting in progress" : "Meeting transcription"}>
+        <div className="meet-top">
+          <span className={"pill-dot " + (st.status === "recording" ? "rec" : "")} aria-hidden="true" />
+          <span className="meet-clock" aria-label={`Time recorded ${clock(live ? st.elapsed_ms : 0)}`}>{clock(live ? st.elapsed_ms : 0)}</span>
+          {live && <span className="small meet-state">{st.status === "recording" ? "Recording" : "Paused"}{st.app ? ` · ${st.app}` : ""}</span>}
+          <span className="meet-buttons">
+            {!live && <button className="btn primary meet-go" aria-label="Start transcription" onClick={() => act("meet_session_start")}>Start</button>}
+            {st.status === "recording" && <button className="btn" onClick={() => act("meet_pause")}>Pause</button>}
+            {st.status === "paused" && <button className="btn" onClick={() => act("meet_resume")}>Resume</button>}
+            {live && <button className="btn primary meet-go" onClick={() => act("meet_stop")}>Stop</button>}
+          </span>
+        </div>
+        <div className="meet-sides">
+          <Wave label={names.you} side={live ? st.you : IDLE} dots={youDots} />
+          <Wave label={names.others} side={live ? st.others : IDLE} dots={othersDots} />
+        </div>
+        {live && st.behind > 2 && <p className="small" role="status">Catching up: {st.behind} pieces waiting.</p>}
+        {live && st.echo > 0 && <p className="small" role="status">Echo skipped: {st.echo} {st.echo === 1 ? "piece" : "pieces"} where your microphone heard the speakers. Headphones avoid this.</p>}
+        {live && <Lines lines={st.lines} names={names} live />}
+        <div className="switch-row meet-ask">
+          <span className="switch-title">Ask to transcribe when a call starts in Teams, Zoom, Slack or a browser</span>
+          <Switch on={settings.meet_detect} set={(v) => saveSetting({ meet_detect: v })} label="Ask to transcribe when a call starts" />
+        </div>
+      </section>
       <section className="panel">
         <h2>Meeting history</h2>
         {(past.length > 0 || query) && <SearchBox label="Search meetings" placeholder="Search titles and transcripts" value={query} onChange={setQuery} />}

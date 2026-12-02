@@ -4,6 +4,25 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-02: The EsyMeet card, smooth waves, and a freeze fixed (test build, not released)
+
+- **One EsyMeet card in every state** (owner, after the Mac design):
+  - the "EsyMeet" title gets a Beta badge, and one line says what it does;
+  - the card has a dot and a large timer, with Start (or Pause and Stop) on the right;
+  - You and Others are shown as rows of dots, then the live transcript while recording;
+  - "Ask to transcribe when a call starts in Teams, Zoom, Slack or a browser" has its switch on the card.
+  - While nothing is recorded the dots stay still; the microphone is not opened before Start.
+- **Waves in the pill's colours** (blue, white, amber; a deeper blue and amber in light theme).
+  - Each side's level is read 20 times a second through a small call of its own. The level rises at once and falls over about 0.15 s, so the dots follow speech without jitter.
+  - The dots move with a GPU transform and are hidden from screen readers, which hear the side's name and device.
+- **Fixed: the window could freeze when a meeting was stopped and another started within about 2 s.**
+  - The cause was a deadlock around the tray's "Start/Stop meeting transcription" item. While frozen, the second meeting's time was never saved.
+  - The item is now changed only after every lock is released. A check of two meetings in a row now sees both saved every 10 s.
+- **Known, not fixed:** in the long-talk test, a sentence cut at 15 s sometimes gets an invented ending from Whisper. Two of the recent runs measured 8–9% word errors instead of about 3%.
+- **Tests:**
+  - Passed: meeting 19/19, session 21/21, long talk 5/5, saving 14/14, echo 8/8, meeting history 16/16, keys 11/11, Polish 25/25, theme 67/67, Undo 13/13.
+  - Navigation stopped at "Esc closes the dialog" three times today. The last committed build (without these changes, built in a separate worktree) fails the same way, so it is not from this change. In isolation the step passes.
+
 ## 0.7.0 (2026-12-02)
 
 Meeting history (search, copy, Copy for AI, export, delete, retention), the glass slider for the pill and the meeting prompt, the prompt without the consent line, and a fix to how a meeting's time is saved.

@@ -435,9 +435,10 @@ fn write(src: Source, rx: Receiver<Chunk>, mut out: Pieces, tap: Option<Tap>, st
         written += samples.len() as u64;
         s[i].samples = written;
         reopens = s[i].reopens;
-        if !samples.is_empty() {
-            s[i].level = (samples.iter().map(|v| v * v).sum::<f32>() / samples.len() as f32).sqrt();
-        }
+        // The level follows speech at once and falls back over about 0.15 s, so a meter that reads it now and then moves
+        // smoothly instead of catching single quiet moments. Silence (nothing arrived) falls back too.
+        let (rms, secs) = if samples.is_empty() { (0.0, 0.25) } else { ((samples.iter().map(|v| v * v).sum::<f32>() / samples.len() as f32).sqrt(), samples.len() as f32 / RATE as f32) };
+        s[i].level = rms.max(s[i].level * (-secs / 0.15).exp());
         drop(s);
         if last_flush.elapsed() > Duration::from_secs(1) {
             let _ = out.flush();

@@ -18,7 +18,7 @@ import { MeetPage } from "./meet";
 type Page = "dictation" | "meet" | "insights" | "history" | "dictionary" | "snippets" | "style" | "scratchpad";
 const PAGES: { id: Page; name: string; icon: IconName; lead: string; words?: true; soon?: true }[] = [
   { id: "dictation", name: "Dictation", icon: "dictation", lead: "" },
-  { id: "meet", name: "EsyMeet", icon: "meet", lead: "Transcription of your meetings, on this PC." },
+  { id: "meet", name: "EsyMeet", icon: "meet", lead: "Transcribes a meeting on this PC: your microphone as “You”, everything the PC plays as “Others”. Audio isn’t kept." },
   { id: "insights", name: "Insights", icon: "insights", lead: "Your own numbers, worked out on this PC. They stay even when History is off or trimmed." },
   { id: "history", name: "History", icon: "history", lead: "Your dictations, kept on this PC only, for as long as you choose.", words: true },
   { id: "dictionary", name: "Dictionary", icon: "dictionary", lead: "Names and terms spelled your way, every time they are heard.", words: true },
@@ -189,12 +189,12 @@ function App() {
             {problem}
             {(page === "meet" || page === "insights") && (   // the other pages draw their own title and banner
               <header className="page-head">
-                <h1 className="display">{info.name}</h1>
+                <h1 className="display">{info.name}{page === "meet" && <span className="beta">Beta</span>}</h1>
                 <p className="lead">{info.lead}</p>
               </header>
             )}
             {page === "dictation" ? <Home status={status} engine={engine} openSettings={(at) => openSettings(at)} go={setPage} />
-              : page === "meet" ? <MeetPage settings={status.settings} />
+              : page === "meet" ? <MeetPage settings={status.settings} save={save} />
               : page === "insights" ? <InsightsPage settings={status.settings} save={save} />
               : page === "history" ? <HistoryPage settings={status.settings} {...db} openPrivacy={() => openSettings("privacy")}
                 tryIt={() => { setPage("scratchpad"); focusField("note-text"); }} />

@@ -451,13 +451,17 @@ fn watch_meetings(app: &AppHandle) {
             }
         }
         let on = in_session || m.detector.in_meeting(enabled, &off).is_some();
-        if on != m.tray_on {
-            m.tray_on = on;
-            if let Some(item) = shared.tray_meet.lock().unwrap().as_ref() {
+        let changed = on != m.tray_on;
+        m.tray_on = on;
+        drop(m);
+        // The tray item is changed on the main thread, and this waits for it: never while holding a lock the main thread
+        // may want (a Start or Stop pressed at that moment deadlocked both, and the second session never saved).
+        if changed {
+            let item = shared.tray_meet.lock().unwrap().clone();
+            if let Some(item) = item {
                 let _ = item.set_enabled(on);
             }
         }
-        drop(m);
         std::thread::sleep(MEET_CHECK);
     });
 }
@@ -773,7 +777,8 @@ fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
 }
 
 fn meet_tray_text(app: &AppHandle, open: bool) {
-    if let Some(item) = app.state::<Shared>().tray_meet.lock().unwrap().as_ref() {
+    let item = app.state::<Shared>().tray_meet.lock().unwrap().clone(); // not held while the item changes (see watch_meetings)
+    if let Some(item) = item.as_ref() {
         let _ = item.set_text(if open { "Stop meeting transcription" } else { "Start meeting transcription" });
         if open {
             let _ = item.set_enabled(true);
@@ -837,6 +842,17 @@ fn meet_stop(app: AppHandle) -> Result<(), String> {
     meet_tray_text(&app, false);
     let _ = app.emit("meet-state", ());
     result
+}
+
+/// The EsyMeet page's waves: each side's level now (0..1 RMS; 0 when not recording), read about 20 times a second.
+#[tauri::command]
+fn meet_levels(app: AppHandle) -> [f32; 2] {
+    let shared = app.state::<Shared>();
+    let guard = shared.session.lock().unwrap();
+    guard.as_ref().and_then(|s| s.capture.as_ref()).map_or([0.0; 2], |c| {
+        let st = c.stats();
+        [st[0].level, st[1].level]
+    })
 }
 
 /// The EsyMeet page's live view: status, time recorded, and per source its device, level and whether it is live.
@@ -2711,7 +2727,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");
