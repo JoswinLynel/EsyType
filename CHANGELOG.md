@@ -4,7 +4,14 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
-### 2026-12-02: Glass slider; the meeting prompt without the consent line (test build, not released)
+## 0.7.0 (2026-12-02)
+
+Meeting history (search, copy, Copy for AI, export, delete, retention), the glass slider for the pill and the meeting prompt, the prompt without the consent line, and a fix to how a meeting's time is saved.
+
+- **Installed on the owner's PC** over 0.6.0 after a checked backup (`D:\EsyAI\EsyType\backups\before-0.7.0 2026-12-02 1238`): database v11 intact (integrity ok), 23 dictations and 2 meetings kept, settings byte-for-byte unchanged, start with Windows kept.
+- **Download:** `download/EsyType_0.7.0_x64-setup.exe`, SHA-256 `d8b54d108c360132010c95ac9d19ffa0784a153aa75da52112f6e4a6e09d0d65`.
+
+### 2026-12-02: Glass slider; the meeting prompt without the consent line
 
 - **Pill and prompt glass** in Settings > General > Appearance: a slider from 50% to 100% for how solid the recording pill and the "Meeting detected" prompt are. Both follow it at once.
   - 94% (today's look) is marked Recommended and has a "Use recommended" button.
@@ -20,7 +27,7 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
   - The meeting suite now checks the prompt has no consent line.
   - The session suite's crash check waits 15 s.
 
-### 2026-12-01: EsyMeet 10, meeting history (test build, not released)
+### 2026-12-01: EsyMeet 10, meeting history
 
 - **Meeting history** on the EsyMeet page: search titles and transcripts, and open a meeting's transcript. Each meeting has Copy, Copy for AI (with a short note on who is who), Export (TXT, Markdown, JSON) and Delete.
 - **Keep meetings** in Settings > Meetings: 30 days, 90 days, 1 year or until deleted. A meeting being recorded is never touched.
