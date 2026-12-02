@@ -45,7 +45,7 @@ impl Engine {
             .spawn(move || {
                 lower_priority();
                 let mut loaded: Option<(WhisperContext, WhisperState, i32)> = None;
-                let mut vad = vad_model.and_then(|p| {
+                let mut vad = vad_model.filter(|_| cpu_supported()).and_then(|p| {
                     let mut c = WhisperVadContextParams::new();
                     c.set_n_threads(1);
                     WhisperVadContext::new(p.to_str()?, c).inspect_err(|e| eprintln!("voice activity model not loaded: {e}")).ok()
@@ -185,7 +185,16 @@ pub fn clean(text: &str) -> String {
     if without_tags.chars().any(|c| c.is_alphanumeric()) { t.to_string() } else { String::new() }
 }
 
+/// whisper.cpp is built for AVX2 + FMA + F16C (.cargo/config.toml, not for the build PC). On a processor without them it
+/// would crash, so no whisper.cpp code runs there: the app works and says why it can't transcribe.
+pub fn cpu_supported() -> bool {
+    is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("f16c")
+}
+
 fn load(path: &PathBuf) -> Result<(WhisperContext, WhisperState), String> {
+    if !cpu_supported() {
+        return Err("This processor can't run EsyType's speech models: they need AVX2, which most PCs from 2015 on have. The rest of EsyType works.".into());
+    }
     let p = path.to_str().ok_or("Model path is not valid text.")?;
     let ctx = WhisperContext::new_with_params(p, WhisperContextParameters::default()).map_err(|e| format!("The speech model could not be loaded: {e}"))?;
     let state = ctx.create_state().map_err(|e| e.to_string())?;

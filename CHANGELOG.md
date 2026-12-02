@@ -4,6 +4,23 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-02: EsyType runs on other Windows laptops (test build, not released)
+
+- **Fixed: "MSVCP140.dll was not found"** on a PC without Microsoft's Visual C++ Redistributable (owner, on another laptop with 0.7.1). The C/C++ runtime is now built into esytype.exe: Rust with `crt-static`, whisper.cpp with `/MT`. The program needs only Windows' own DLLs, including the Universal C Runtime every Windows 10 and 11 PC has.
+- **Fixed: transcription would have crashed on most other laptops.** whisper.cpp was built for the build PC's processor (`GGML_NATIVE`), which used AVX-512. Most laptops lack it: Intel 12th gen and later, and AMD before Zen 4.
+  - It is now built for AVX2 + FMA + F16C: Intel 4th-gen Core (2013) and later, every AMD Ryzen, and Intel N100-class.
+  - On a processor without them, EsyType still starts and says plainly that it can't transcribe. No whisper.cpp code runs there, not even the voice detector.
+  - Dictation on the build PC: 1.8 s median (1.7–2.0 s, 8 runs, mains), against 2.2 s before.
+- **Checked, no change needed:**
+  - The installer adds WebView2 when a PC lacks it.
+  - It installs for the current user without administrator rights.
+  - The model and the app's data load from folders with accented names (`modèles-tëst`, `localappdata-ünïcødé`), as whisper.cpp opens files by wide-character path.
+- **Tests:**
+  - Unit 78/78.
+  - 25 suites passed: meeting 19/19, session 21/21, long talk 5/5, saving 14/14, echo 8/8, meeting history 16/16, keys 11/11, first run 34/34, Polish 25/25, navigation 17/17, home 12/12, Insights 15/15, theme 67/67, data 27/27, settings recovery 10/10, History 37/37, Dictionary 18/18, Snippets 14/14, Style 12/12, Clean 10/10, Try it 2/2, History (dictation) 19/19, slow paste 21/21, Undo 13/13, Scratchpad 15/15.
+  - Scratchpad first failed twice at its snippet step and then passed three times. Focus at that step sits on the window rather than the note in every build, including 0.7.2, which passed twice, so it is a race in the test.
+- **Not tested:** a real PC without the Visual C++ Redistributable or without AVX2; the checks above are on this PC (the program's DLL list, the compile flags, the processor check's code).
+
 ## 0.7.2 (2026-12-02)
 
 Round dots in the EsyMeet waves, as in the design.

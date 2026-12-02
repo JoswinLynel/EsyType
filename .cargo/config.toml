@@ -1,7 +1,22 @@
+# The C/C++ runtime is linked into esytype.exe (static CRT), so it runs on a PC without the Visual C++
+# Redistributable. With the DLL runtime it failed there with "MSVCP140.dll was not found" (owner, 2 Dec 2026).
+# Rust and whisper.cpp must use the same runtime: crt-static for Rust, /MT (MultiThreaded) for whisper.cpp.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
 # On MSVC the `cmake` crate writes CMAKE_<LANG>_FLAGS_RELEASE without /O2, so whisper.cpp would be
 # compiled unoptimised (about 7x slower; see docs/testing/2026-11-17-stt-dev-pc.md section 7).
 # whisper-rs-sys forwards CMAKE_* env vars as defines, and the cmake crate keeps a defined value.
-# /MD must stay: it matches Rust's dynamic C runtime.
 [env]
-CMAKE_C_FLAGS_RELEASE = "/MD /O2 /Ob2 /DNDEBUG"
-CMAKE_CXX_FLAGS_RELEASE = "/MD /O2 /Ob2 /DNDEBUG"
+CMAKE_C_FLAGS_RELEASE = "/MT /O2 /Ob2 /DNDEBUG"
+CMAKE_CXX_FLAGS_RELEASE = "/MT /O2 /Ob2 /DNDEBUG"
+CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
+# whisper.cpp for a common baseline, not for the build PC: GGML_NATIVE compiled AVX-512 on this PC (an 11th-gen Core),
+# which most laptops lack (Intel 12th gen and later, AMD before Zen 4), so transcription would crash there.
+# AVX2 + FMA + F16C: Intel 4th-gen Core (2013) and later, every AMD Ryzen, Intel N100-class. Without AVX2 the app says so
+# instead of transcribing (stt::cpu_supported).
+GGML_NATIVE = "OFF"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"
