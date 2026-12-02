@@ -54,6 +54,9 @@ pub struct Settings {
     pub theme: String,
     /// Optional; its first word greets you on the Dictation page. Kept only in this file.
     pub user_name: String,
+    /// How solid the recording pill's and the meeting prompt's glass is, in percent (GLASS_MIN to 100; GLASS_DEFAULT is
+    /// recommended). Used only while Windows' Transparency effects are on; otherwise they are solid.
+    pub glass_opacity: u32,
     /// Your typing speed in words a minute (10-150), for Insights' Time saved.
     pub typing_wpm: u32,
     /// A dictation stops and is transcribed after this many minutes (5, 10, 20 or 30), e.g. a forgotten hands-free one.
@@ -112,7 +115,16 @@ fn starter_rules() -> Vec<StyleRule> {
 /// cost ~40% speed, 0.8 points of accuracy on ordinary speech and sometimes inserted a dictionary word wrongly.
 pub const DICTIONARY_HINT_DEFAULT: bool = false;
 
+/// The pill's glass (owner, 2 Dec): 94% is what 0.5.1 shipped and keeps white text readable over any page.
+pub const GLASS_DEFAULT: u32 = 94;
+pub const GLASS_MIN: u32 = 50;
+
 impl Settings {
+    /// The glass opacity as 0..1, kept within its range whatever the file says.
+    pub fn glass(&self) -> f64 {
+        self.glass_opacity.clamp(GLASS_MIN, 100) as f64 / 100.0
+    }
+
     /// The style name for a program: its rule, else the default.
     pub fn style_name(&self, exe: Option<&str>) -> String {
         exe.and_then(|e| self.style_rules.iter().find(|r| r.app.eq_ignore_ascii_case(e)))
@@ -163,6 +175,7 @@ impl Default for Settings {
             setup_done: None,
             theme: "system".into(),
             user_name: String::new(),
+            glass_opacity: GLASS_DEFAULT,
             typing_wpm: 40,
             max_record_minutes: 10,
             sound_start: false,

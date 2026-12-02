@@ -267,7 +267,7 @@ kbd { font: 600 12px/16px var(--et-font-mono); padding: 3px 8px; border-radius: 
 .pill { display: inline-flex; align-items: center; gap: 12px; height: 44px; width: max-content; max-width: 760px; padding: 0 8px 0 18px; border-radius: 9999px;
   font-size: 13px; font-weight: 500; background: #121216; border: 1px solid rgba(255, 255, 255, 0.2);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22); animation: et-pill-in 260ms cubic-bezier(0.2, 1.4, 0.4, 1) both; }
-:root[data-glass="on"] .pill { background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0)), rgba(12, 12, 16, 0.94); }   /* light frost: mostly dark (0.84 still showed a lot through, measured on screen), so white text stays AA over any page */
+:root[data-glass="on"] .pill { background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0)), rgba(12, 12, 16, var(--pill-opacity, 0.94)); }   /* light frost: mostly dark (0.84 still showed a lot through, measured on screen), so white text stays AA over any page */
 .pill.err { border-color: rgba(242, 176, 74, 0.55); }
 .pill-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.64); }
 .pill-dot.rec { background: #ef4444; animation: et-pulse-dot 0.8s ease-in-out infinite alternate; }
@@ -627,12 +627,29 @@ textarea.over { border-color: var(--et-red); }
 /* The Acknowledgements toggle in About: a 32 px target like every other control */
 .acknowledgements summary { line-height: 32px; cursor: pointer; }
 
-/* EsyMeet's "Meeting detected" prompt (plan 8.2): the pill's capsule and frost, two lines of text, at the top centre */
+/* Settings > Appearance: the glass slider and its preview over a sample page, half light and half dark like a desktop
+   (fixed colours: it stands for whatever is behind the pill, not for EsyType's theme) */
+.glass-field { display: grid; gap: 6px; max-width: 520px; margin-top: 16px; }
+.glass-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.glass-range { position: relative; padding-bottom: 22px; }
+.glass-range input { width: 100%; accent-color: var(--et-accent); }
+.glass-mark { position: absolute; top: 22px; transform: translateX(-50%); font-size: 11px; color: var(--et-text-3); white-space: nowrap; pointer-events: none; }
+.glass-mark::before { content: ""; position: absolute; left: 50%; top: -6px; width: 1px; height: 5px; background: var(--et-text-3); }
+.glass-preview { position: relative; display: grid; place-items: center; gap: 10px; padding: 18px 12px; border-radius: 12px; overflow: hidden; color-scheme: dark; color: #fff;
+  background: linear-gradient(90deg, #f6f4ef 0 50%, #1d2330 50% 100%); border: 1px solid var(--et-border); }
+.glass-preview::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(180deg, transparent 0 11px, rgba(120, 120, 130, 0.45) 11px 14px, transparent 14px 22px),
+    radial-gradient(circle at 28% 30%, #f2b04a 0 14px, transparent 15px), radial-gradient(circle at 74% 70%, #4f8ef7 0 16px, transparent 17px); }
+.glass-preview .pill { position: relative; animation: none; color: #fff; }
+.glass-preview .pill .bars { flex: none; width: 120px; min-width: 0; }
+.glass-preview .meet-prompt { height: 48px; }
+.glass-preview .copy { display: inline-flex; align-items: center; }
+
+/* EsyMeet's "Meeting detected" prompt (plan 8.2): the pill's capsule and frost, one line of text, at the top centre */
 .meet-prompt { height: 56px; gap: 12px; padding: 0 10px 0 14px; }
 .meet-icon { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, 0.1); }
 .meet-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .meet-title { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; }
-.meet-note { font-size: 12px; font-weight: 400; color: var(--et-text-2); white-space: nowrap; }
 @media (forced-colors: active) { .meet-icon { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; } }
 
 /* EsyMeet page (plan 8.3): the session's state, time and a level meter per side */

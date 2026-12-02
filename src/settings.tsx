@@ -13,7 +13,7 @@ export type Model = {
 };
 export type Settings = { model: string; mic: string | null; threads: number; ptt: string; toggle: string; models_dir: string | null; start_with_windows: boolean;
   text_mode: "clean" | "verbatim"; clean_fillers_extended: boolean; clean_small_numbers_as_words: boolean; dictionary_hint: boolean; builtin_vocabulary: boolean;
-  undo_shortcut: string; paste_last_shortcut: string; undo_on_pill: boolean; undo_never: string[]; setup_done: boolean | null; theme: "system" | "dark" | "light"; user_name: string; typing_wpm: number; max_record_minutes: number; sound_start: boolean; sound_stop: boolean; sound_volume: number; language: string; translate: boolean; ptt_key: string; double_tap: boolean; meet_detect: boolean; meet_off: string[]; meet_you: string; meet_others: string; meet_retention_days: number } & HistorySettings & StyleSettings;
+  undo_shortcut: string; paste_last_shortcut: string; undo_on_pill: boolean; undo_never: string[]; setup_done: boolean | null; theme: "system" | "dark" | "light"; user_name: string; glass_opacity: number; typing_wpm: number; max_record_minutes: number; sound_start: boolean; sound_stop: boolean; sound_volume: number; language: string; translate: boolean; ptt_key: string; double_tap: boolean; meet_detect: boolean; meet_off: string[]; meet_you: string; meet_others: string; meet_retention_days: number } & HistorySettings & StyleSettings;
 export type Status = {
   settings: Settings;
   models: { model: Model; installed: boolean; fit: "ok" | "ram" | "disk" }[];
@@ -55,7 +55,7 @@ const LABELS: Record<string, string> = {
   history_retention_days: "Keep history", history_record_app: "Note the program", history_keep_raw: "Keep the original transcription",
   text_mode: "Clean or Verbatim", clean_fillers_extended: "Extra fillers", clean_small_numbers_as_words: "Zero to nine as words",
   dictionary_hint: "Dictionary hint", builtin_vocabulary: "Correct common product names", style_default: "Style for other apps", style_rules: "Style rules for apps", style_custom: "Custom style",
-  undo_shortcut: "Undo shortcut", paste_last_shortcut: "Paste last shortcut", undo_on_pill: "Undo on the pill", undo_never: "Programs without Undo", theme: "Theme", user_name: "Your name", typing_wpm: "Typing speed", max_record_minutes: "Maximum recording length", sound_start: "Start sound", sound_stop: "Stop sound", sound_volume: "Sound volume", language: "Language", translate: "Translate to English", ptt_key: "Push to talk on one key", double_tap: "Double-tap for hands-free", meet_detect: "Detect meetings", meet_off: "Meeting apps switched off", meet_you: "Your name in meeting transcripts", meet_others: "Name for the other people", meet_retention_days: "Keep meetings",
+  undo_shortcut: "Undo shortcut", paste_last_shortcut: "Paste last shortcut", undo_on_pill: "Undo on the pill", undo_never: "Programs without Undo", theme: "Theme", user_name: "Your name", glass_opacity: "Pill and prompt glass", typing_wpm: "Typing speed", max_record_minutes: "Maximum recording length", sound_start: "Start sound", sound_stop: "Stop sound", sound_volume: "Sound volume", language: "Language", translate: "Translate to English", ptt_key: "Push to talk on one key", double_tap: "Double-tap for hands-free", meet_detect: "Detect meetings", meet_off: "Meeting apps switched off", meet_you: "Your name in meeting transcripts", meet_others: "Name for the other people", meet_retention_days: "Keep meetings",
 };
 
 export function SettingsProblem({ p, onDismiss }: { p: NonNullable<Status["settings_problem"]>; onDismiss: () => void }) {
@@ -391,6 +391,56 @@ export const SECTIONS = [
 export type Section = (typeof SECTIONS)[number][0];
 
 /** Settings > Meetings (EsyMeet plan 8.2): whether EsyType offers to transcribe when a meeting starts, and for which apps. */
+/** The pill's and the meeting prompt's glass (Settings > General > Appearance): a slider with the recommended value
+ *  marked, and a preview of both over a sample page that changes as the slider moves. Saved a moment after it stops. */
+const GLASS = { min: 50, max: 100, recommended: 94 };
+function GlassSlider({ s, save }: { s: Settings; save: (p: Partial<Settings>) => unknown }) {
+  const [v, setV] = useState(s.glass_opacity);
+  useEffect(() => setV(s.glass_opacity), [s.glass_opacity]);
+  useEffect(() => {
+    if (v === s.glass_opacity) return;
+    const t = setTimeout(() => save({ glass_opacity: v }), 300);
+    return () => clearTimeout(t);
+  }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  const glassOn = document.documentElement.dataset.glass !== "off";
+  const at = (x: number) => `calc(${(x - GLASS.min) / (GLASS.max - GLASS.min)} * (100% - 16px) + 8px)`; // the thumb's centre
+  const bars = [6, 12, 20, 28, 18, 24, 30, 16, 22, 10, 26, 14, 8, 20, 12, 6];
+  return (
+    <div className="glass-field">
+      <div className="glass-head">
+        <label className="switch-title" htmlFor="glass-opacity">Pill and prompt glass</label>
+        <span className="small">{v}%{v === GLASS.recommended ? " · recommended" : ""}</span>
+      </div>
+      <div className="glass-range">
+        <input id="glass-opacity" type="range" min={GLASS.min} max={GLASS.max} step={1} value={v} onChange={(e) => setV(Number(e.target.value))}
+          aria-valuetext={`${v}%${v === GLASS.recommended ? ", recommended" : ""}`} />
+        <span className="glass-mark" style={{ left: at(GLASS.recommended) }} aria-hidden="true">Recommended</span>
+      </div>
+      <div className="glass-preview" style={{ ["--pill-opacity" as string]: v / 100 }} role="img"
+        aria-label={`Preview: the recording pill and the meeting prompt at ${v}% over a light and a dark page`}>
+        <div className="pill" aria-hidden="true">
+          <span className="pill-dot rec" />
+          <span className="bars">{bars.map((h, i) => <i key={i} style={{ height: h }} />)}</span>
+          <span className="label">Listening</span>
+        </div>
+        <div className="pill meet-prompt" aria-hidden="true">
+          <span className="meet-text"><span className="meet-title">Meeting detected · Teams</span></span>
+          <span className="copy">Start transcription</span>
+          <span className="copy quiet">Not now</span>
+        </div>
+      </div>
+      <div className="row" style={{ gap: 12, alignItems: "center" }}>
+        <span className="small" style={{ flex: 1 }}>
+          {!glassOn ? "Windows' Transparency effects are off, so the pill and the prompt are solid. Turn them on in Windows Settings, Personalisation, Colours."
+            : v < 80 ? "Below 80% the text can be hard to read over light pages."
+            : "Lower lets more of what is behind show through; 100% is solid."}
+        </span>
+        {v !== GLASS.recommended && <button className="btn sm" onClick={() => setV(GLASS.recommended)}>Use recommended ({GLASS.recommended}%)</button>}
+      </div>
+    </div>
+  );
+}
+
 function MeetingSettings({ s, save }: { s: Settings; save: (p: Partial<Settings>) => void }) {
   const [apps, setApps] = useState<[string, string][]>([]);
   useEffect(() => { invoke<[string, string][]>("meet_apps").then(setApps).catch(() => {}); }, []);
@@ -646,6 +696,7 @@ export function SettingsPage({ section, status, save, refresh, progress, setProg
           ))}
         </div>
         <p className="small">Follow Windows switches with your Windows light or dark mode. Frosted glass appears while Windows' Transparency effects are on (Settings, Personalisation, Colours).</p>
+        <GlassSlider s={s} save={save} />
       </section>}
 
       {is("general") && <section className="panel" id="set-about-you">

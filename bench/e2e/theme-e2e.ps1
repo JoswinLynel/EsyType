@@ -100,7 +100,7 @@ $audit = @'
     if (k < rq) out.push({ text: n.textContent.trim().slice(0, 40), ratio: Math.round(k * 100) / 100, need: rq });
   }
   if (lightTheme) for (const el of document.querySelectorAll('body *')) {
-    if (el.closest('.btn.primary, .btn.dark, .badge, .steps, .progress, .meter, .btn.danger-fill, .sr-only, .hero, .hero-pill')) continue;
+    if (el.closest('.btn.primary, .btn.dark, .badge, .steps, .progress, .meter, .btn.danger-fill, .sr-only, .hero, .hero-pill, .glass-preview')) continue;   // previews of the always-dark pill
     const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
     const c = num(getComputedStyle(el).backgroundColor); if (c && c[3] > 0.5 && lum(c) < 0.05) darkLeft.push(el.className || el.tagName);
   }

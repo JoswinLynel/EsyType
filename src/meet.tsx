@@ -96,7 +96,7 @@ export function MeetPage({ settings }: { settings: Settings }) {
       {st.status === "idle" ? (
         <section className="panel meet-start">
           <h2>Transcribe a meeting</h2>
-          <p className="small">EsyMeet listens to your microphone (You) and to what your PC plays (Others), on this PC only. Let people know you're transcribing.</p>
+          <p className="small">EsyMeet listens to your microphone (You) and to what your PC plays (Others), on this PC only.</p>
           <p className="small">The transcript is saved on this PC as the meeting runs. No audio is kept.</p>
           <p className="small">Use headphones if you can. Through speakers your microphone also hears the others; EsyMeet skips that echo, but headphones keep your side clean.</p>
           <div className="row"><button className="btn primary" onClick={() => act("meet_session_start")}>Start transcription</button></div>

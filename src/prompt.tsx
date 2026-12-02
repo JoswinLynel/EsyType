@@ -12,8 +12,12 @@ function Prompt() {
 
   useEffect(() => {
     invoke<boolean>("transparency_effects").then((on) => { document.documentElement.dataset.glass = on ? "on" : "off"; }).catch(() => {});
+    // The glass's opacity (Settings > General > Appearance), live.
+    const opacity = (v: number) => document.documentElement.style.setProperty("--pill-opacity", String(v));
+    invoke<number>("glass_opacity").then(opacity).catch(() => {});
+    const g = listen<number>("glass", (e) => opacity(e.payload));
     const a = listen<{ app: string | null }>("prompt", (e) => setApp(e.payload.app ?? ""));
-    return () => { a.then((f) => f()); };
+    return () => { a.then((f) => f()); g.then((f) => f()); };
   }, []);
 
   // The window is exactly the capsule's size and follows it.
@@ -35,7 +39,6 @@ function Prompt() {
         </span>
         <span className="meet-text">
           <span className="meet-title">Meeting detected · {app}</span>
-          <span className="meet-note">Let people know you're transcribing.</span>
         </span>
         <button className="copy" onClick={() => invoke("meet_answer", { start: true })}>Start transcription</button>
         <button className="copy quiet" onClick={() => invoke("meet_answer", { start: false })}>Not now</button>

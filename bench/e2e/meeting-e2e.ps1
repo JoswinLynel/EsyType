@@ -99,7 +99,7 @@ try {
   Check 'A meeting app on the microphone: the prompt appears' ([bool]$took) ("after {0:N1} s" -f $after)
   Check 'Not before 5 s of microphone use' ($after -ge 4.5) ("{0:N1} s" -f $after)
   $txt = PromptText
-  Check 'It says "Meeting detected" and names the app' ($txt -match 'Meeting detected' -and $txt -match 'Test meeting' -and $txt -match 'transcribing') "'$txt'"
+  Check 'It says "Meeting detected" and names the app' ($txt -match 'Meeting detected' -and $txt -match 'Test meeting' -and $txt -notmatch 'Let people know') "'$txt'"
   # 2. It never takes the keyboard
   $before = Text
   Front; foreach ($k in 0x51, 0x57, 0x45) { [Mt]::Tap($k) }; Start-Sleep 0.8

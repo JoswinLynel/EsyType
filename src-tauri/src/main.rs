@@ -252,6 +252,12 @@ fn open_mic_privacy() -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg("ms-settings:privacy-microphone").spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// The pill's and the meeting prompt's glass opacity, 0..1 (Settings > General > Appearance).
+#[tauri::command]
+fn glass_opacity(app: AppHandle) -> f64 {
+    app.state::<Shared>().settings.lock().unwrap().glass()
+}
+
 #[tauri::command]
 fn transparency_effects() -> bool {
     // Test builds only: lets the theme test see the solid fallback without touching the Windows setting.
@@ -395,9 +401,13 @@ fn watch_meetings(app: &AppHandle) {
     let test_exe = std::env::var("ESYTYPE_TEST_MEET_EXE").ok();
     #[cfg(not(feature = "e2e"))]
     let test_exe: Option<String> = None;
-    let mut last_save = Instant::now();
+    let (mut last_save, mut saving) = (Instant::now(), None);
     std::thread::spawn(move || loop {
-        let in_session = app.state::<Shared>().session.lock().unwrap().is_some();
+        let id = app.state::<Shared>().session.lock().unwrap().as_ref().map(|s| s.id);
+        let in_session = id.is_some();
+        if id != saving {
+            (saving, last_save) = (id, Instant::now()); // a new session: its first save MEET_SAVE after its start
+        }
         if in_session && last_save.elapsed() >= MEET_SAVE {
             last_save = Instant::now();
             let progress = app.state::<Shared>().session.lock().unwrap().as_ref().filter(|s| s.capture.is_some()).map(|s| (s.id, s.elapsed().as_millis() as i64));
@@ -1683,6 +1693,9 @@ fn save_settings(app: AppHandle, new: Settings) -> Result<(), String> {
     if new.theme != old.theme {
         apply_theme(&app, &new.theme);
     }
+    if new.glass_opacity != old.glass_opacity {
+        let _ = app.emit("glass", new.glass()); // the pill and the meeting prompt follow at once
+    }
     if new.ptt_key != old.ptt_key {
         apply_ptt_key(&app, &new.ptt_key);
     }
@@ -2698,7 +2711,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");

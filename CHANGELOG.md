@@ -4,6 +4,22 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-02: Glass slider; the meeting prompt without the consent line (test build, not released)
+
+- **Pill and prompt glass** in Settings > General > Appearance: a slider from 50% to 100% for how solid the recording pill and the "Meeting detected" prompt are. Both follow it at once.
+  - 94% (today's look) is marked Recommended and has a "Use recommended" button.
+  - A live preview shows both over a half-light, half-dark sample page as you drag.
+  - Below 80% it warns that text can be hard to read over light pages.
+  - It applies while Windows' Transparency effects are on; otherwise they stay solid.
+- **The prompt** is now just "Meeting detected · <app>" with Start transcription and Not now: "Let people know you're transcribing" is gone from it and from the EsyMeet page (owner, 2 Dec: personal, local use). Picture: `docs/images/meeting-prompt.png`.
+- **Fixed:** a meeting's time is saved every 10 s from the meeting's own start. It used to count from the app's start, so a crash could lose up to about 12 s of the length instead of at most 10.
+- **Tests:**
+  - Unit 78/78.
+  - Passed: meeting 19/19, session 21/21, keys 11/11, Polish 25/25, theme 67/67, settings recovery 10/10, Undo 13/13.
+  - The theme check skips the preview's always-dark pill, as it does the home page's.
+  - The meeting suite now checks the prompt has no consent line.
+  - The session suite's crash check waits 15 s.
+
 ### 2026-12-01: EsyMeet 10, meeting history (test build, not released)
 
 - **Meeting history** on the EsyMeet page: search titles and transcripts, and open a meeting's transcript. Each meeting has Copy, Copy for AI (with a short note on who is who), Export (TXT, Markdown, JSON) and Delete.

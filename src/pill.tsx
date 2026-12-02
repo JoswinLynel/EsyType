@@ -40,7 +40,12 @@ function Pill() {
     const b = listen<number>("level", (e) => setLevels((l) => [...l.slice(1), e.payload]));
     const c = listen<string>("note", (e) => setNote(e.payload));
     const d = listen<{ undo: boolean }>("actions", (e) => setUndo(e.payload.undo));
+    // The glass's opacity (Settings > General > Appearance), live.
+    const opacity = (v: number) => document.documentElement.style.setProperty("--pill-opacity", String(v));
+    invoke<number>("glass_opacity").then(opacity).catch(() => {});
+    const g = listen<number>("glass", (e) => opacity(e.payload));
     return () => {
+      g.then((f) => f());
       a.then((f) => f());
       b.then((f) => f());
       c.then((f) => f());

@@ -134,14 +134,14 @@ try {
   Check '... its temporary audio is deleted' (-not (Test-Path (Join-Path $audio $id))) ''
   Check '... and it is listed under Meeting history' (Has 'Meeting.{0,4}(Mon|Tue|Wed|Thu|Fri|Sat|Sun)') "'$(Texts)'"
   # 9. A session cut off by a crash: interrupted at the next start, its audio transcribed and deleted
-  Invoke-El (Find-El $root 'Start transcription' $CT::Button); Start-Sleep 12   # past the first 10 s save
+  Invoke-El (Find-El $root 'Start transcription' $CT::Button); Start-Sleep 15   # past the first 10 s save (checked every 2 s)
   $cut = (Sql "SELECT id FROM meetings ORDER BY id DESC LIMIT 1")[0][0]
   $had = Test-Path (Join-Path $audio $cut)
   Stop-Process -Id $app.Id -Force; Start-Sleep 2
   Launch
   $r = (Sql "SELECT status, duration_ms FROM meetings WHERE id = $cut")[0]
   Check 'A session cut off by a crash is marked interrupted at the next start' ($r[0] -eq 'interrupted') "$($r[0])"
-  Check '... keeping the time saved before the crash (every 10 s)' ([int64]$r[1] -ge 9000) "$([int64]$r[1] / 1000) s of about 12"
+  Check '... keeping the time saved before the crash (every 10 s)' ([int64]$r[1] -ge 9000) "$([int64]$r[1] / 1000) s of about 15"
   for ($i = 0; $i -lt 60 -and (Test-Path (Join-Path $audio $cut)); $i++) { Start-Sleep 1 }   # 9.2: transcribed first, then deleted
   Check '... its leftover audio is transcribed, then deleted' ($had -and -not (Test-Path (Join-Path $audio $cut))) "had audio: $had; $i s"
   Check '... and the page shows it as Interrupted' (Has 'Interrupted') "'$(Texts)'"
