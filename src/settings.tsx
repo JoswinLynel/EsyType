@@ -13,7 +13,7 @@ export type Model = {
 };
 export type Settings = { model: string; mic: string | null; threads: number; ptt: string; toggle: string; models_dir: string | null; start_with_windows: boolean;
   text_mode: "clean" | "verbatim"; clean_fillers_extended: boolean; clean_small_numbers_as_words: boolean; dictionary_hint: boolean; builtin_vocabulary: boolean;
-  undo_shortcut: string; paste_last_shortcut: string; undo_on_pill: boolean; undo_never: string[]; setup_done: boolean | null; theme: "system" | "dark" | "light"; user_name: string; glass_opacity: number; typing_wpm: number; max_record_minutes: number; sound_start: boolean; sound_stop: boolean; sound_volume: number; language: string; translate: boolean; ptt_key: string; double_tap: boolean; meet_detect: boolean; meet_off: string[]; meet_you: string; meet_others: string; meet_retention_days: number } & HistorySettings & StyleSettings;
+  undo_shortcut: string; paste_last_shortcut: string; undo_on_pill: boolean; undo_never: string[]; setup_done: boolean | null; theme: "system" | "dark" | "light"; user_name: string; glass_opacity: number; typing_wpm: number; max_record_minutes: number; sound_start: boolean; sound_stop: boolean; sound_volume: number; language: string; translate: boolean; ptt_key: string; double_tap: boolean; meet_detect: boolean; meet_off: string[]; meet_you: string; meet_others: string; meet_retention_days: number; meet_finish_ask: boolean; meet_finish_secs: number; meet_quiet_mins: number } & HistorySettings & StyleSettings;
 export type Status = {
   settings: Settings;
   models: { model: Model; installed: boolean; fit: "ok" | "ram" | "disk" }[];
@@ -55,7 +55,7 @@ const LABELS: Record<string, string> = {
   history_retention_days: "Keep history", history_record_app: "Note the program", history_keep_raw: "Keep the original transcription",
   text_mode: "Clean or Verbatim", clean_fillers_extended: "Extra fillers", clean_small_numbers_as_words: "Zero to nine as words",
   dictionary_hint: "Dictionary hint", builtin_vocabulary: "Correct common product names", style_default: "Style for other apps", style_rules: "Style rules for apps", style_custom: "Custom style",
-  undo_shortcut: "Undo shortcut", paste_last_shortcut: "Paste last shortcut", undo_on_pill: "Undo on the pill", undo_never: "Programs without Undo", theme: "Theme", user_name: "Your name", glass_opacity: "Pill and prompt glass", typing_wpm: "Typing speed", max_record_minutes: "Maximum recording length", sound_start: "Start sound", sound_stop: "Stop sound", sound_volume: "Sound volume", language: "Language", translate: "Translate to English", ptt_key: "Push to talk on one key", double_tap: "Double-tap for hands-free", meet_detect: "Detect meetings", meet_off: "Meeting apps switched off", meet_you: "Your name in meeting transcripts", meet_others: "Name for the other people", meet_retention_days: "Keep meetings",
+  undo_shortcut: "Undo shortcut", paste_last_shortcut: "Paste last shortcut", undo_on_pill: "Undo on the pill", undo_never: "Programs without Undo", theme: "Theme", user_name: "Your name", glass_opacity: "Pill and prompt glass", typing_wpm: "Typing speed", max_record_minutes: "Maximum recording length", sound_start: "Start sound", sound_stop: "Stop sound", sound_volume: "Sound volume", language: "Language", translate: "Translate to English", ptt_key: "Push to talk on one key", double_tap: "Double-tap for hands-free", meet_detect: "Detect meetings", meet_off: "Meeting apps switched off", meet_you: "Your name in meeting transcripts", meet_others: "Name for the other people", meet_retention_days: "Keep meetings", meet_finish_ask: "Ask when a meeting seems finished", meet_finish_secs: "Stop automatically after", meet_quiet_mins: "Ask after nobody speaks for",
 };
 
 export function SettingsProblem({ p, onDismiss }: { p: NonNullable<Status["settings_problem"]>; onDismiss: () => void }) {
@@ -441,6 +441,51 @@ function GlassSlider({ s, save }: { s: Settings; save: (p: Partial<Settings>) =>
   );
 }
 
+/** Settings > Meetings > When a meeting ends (owner, 5 Dec 2026): ask "Meeting finished?" when the call ends or nobody
+ *  speaks, and how long the question waits before it stops the transcription (5, 10, 15, 30 or 60 s, or custom). */
+const FINISH_SECS = [5, 10, 15, 30, 60];
+function MeetingEnd({ s, save }: { s: Settings; save: (p: Partial<Settings>) => void }) {
+  const [custom, setCustom] = useState(!FINISH_SECS.includes(s.meet_finish_secs));
+  const off = !s.meet_finish_ask;
+  return (
+    <section className="panel" id="set-meeting-end">
+      <h2>When a meeting ends</h2>
+      <div className="switch-row">
+        <span><span className="switch-title">Ask when a meeting seems finished</span><span className="small">When the meeting app ends the call, or nobody on either side speaks for a while, EsyMeet asks "Meeting finished?". If nobody answers, it stops the transcription and keeps it.</span></span>
+        <Switch on={s.meet_finish_ask} set={(v) => save({ meet_finish_ask: v })} label="Ask when a meeting seems finished" />
+      </div>
+      <div className="row" style={{ flexWrap: "wrap", gap: 16, alignItems: "flex-end" }}>
+        <label className="field" style={{ maxWidth: 220 }}>
+          <span>Ask after nobody speaks for</span>
+          <select value={s.meet_quiet_mins} disabled={off} onChange={(e) => save({ meet_quiet_mins: Number(e.target.value) })}>
+            {[1, 2, 5, 10].map((m) => <option key={m} value={m}>{m} {m === 1 ? "minute" : "minutes"}</option>)}
+          </select>
+        </label>
+        <label className="field" style={{ maxWidth: 220 }}>
+          <span>Stop automatically after</span>
+          <select value={custom ? "custom" : s.meet_finish_secs} disabled={off} onChange={(e) => {
+            if (e.target.value === "custom") { setCustom(true); return; }
+            setCustom(false);
+            save({ meet_finish_secs: Number(e.target.value) });
+          }}>
+            {FINISH_SECS.map((n) => <option key={n} value={n}>{n === 60 ? "1 minute" : `${n} seconds`}</option>)}
+            <option value="custom">Custom…</option>
+          </select>
+        </label>
+        {custom && (
+          <label className="field" style={{ maxWidth: 160 }}>
+            <span>Seconds (5 to 600)</span>
+            <input type="number" min={5} max={600} step={1} disabled={off} defaultValue={s.meet_finish_secs} key={s.meet_finish_secs}
+              onBlur={(e) => { const n = Math.min(600, Math.max(5, Math.round(Number(e.target.value) || 5))); if (n !== s.meet_finish_secs) save({ meet_finish_secs: n }); else e.target.value = String(n); }}
+              onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+          </label>
+        )}
+      </div>
+      <p className="small">The Stop transcription button fills up while EsyMeet waits. Not finished keeps the transcription going.</p>
+    </section>
+  );
+}
+
 function MeetingSettings({ s, save }: { s: Settings; save: (p: Partial<Settings>) => void }) {
   const [apps, setApps] = useState<[string, string][]>([]);
   useEffect(() => { invoke<[string, string][]>("meet_apps").then(setApps).catch(() => {}); }, []);
@@ -479,6 +524,7 @@ function MeetingSettings({ s, save }: { s: Settings; save: (p: Partial<Settings>
         </div>
         <p className="small">Shown on every meeting's transcript, past ones too. Leave empty for You and Others.</p>
       </section>
+      <MeetingEnd s={s} save={save} />
       <section className="panel" id="set-meeting-keep">
         <h2>Meeting history</h2>
         <label className="field" style={{ maxWidth: 240 }}>

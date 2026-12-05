@@ -4,6 +4,25 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-05: "Meeting finished?" with an auto-stop countdown (test build, not released)
+
+- **Owner request:** a 1-hour meeting kept being transcribed because Stop was forgotten.
+- **When it asks:** while recording, EsyMeet asks "Meeting finished?" when the meeting app ends the call (15 s off the microphone), or when nobody on either side speaks for 2 minutes. The silence can be set to 1, 2, 5 or 10 minutes.
+- **The prompt:**
+  - **Stop transcription** fills up over a countdown (5 s by default) and stops the transcription when full; the meeting is saved.
+  - **Not finished** keeps it going.
+- **Settings > Meetings > When a meeting ends:**
+  - switch it on or off;
+  - the silence time;
+  - the countdown (5, 10, 15, 30 or 60 s, or a custom 5–600 s).
+- **Tests:**
+  - Unit 79/79.
+  - New suite 16/16, twice: silence, unanswered stop, Not finished, 10 s countdown, no question during talk, the call ending.
+  - Affected suites stopped part-way, as the owner needed the PC. Passed: meeting, session, long talk, echo, meeting history.
+  - Saving 13/14: one crash-recovery check is to rerun.
+  - Not run yet: keys, navigation, theme, settings recovery, data.
+- Record: `docs/testing/2026-12-05-esymeet-meeting-finished.md`.
+
 ## 0.7.3 (2026-12-02)
 
 EsyType runs on other Windows laptops: no Visual C++ Redistributable needed, and transcription built for AVX2 rather than the build PC's AVX-512.

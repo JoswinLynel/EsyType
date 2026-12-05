@@ -82,6 +82,12 @@ pub struct Settings {
     pub meet_others: String,
     /// EsyMeet: days a finished meeting is kept (phase 10); 0 = until deleted.
     pub meet_retention_days: u32,
+    /// EsyMeet: ask "Meeting finished?" when the call ends or nobody speaks for a while (owner, 5 Dec 2026).
+    pub meet_finish_ask: bool,
+    /// EsyMeet: seconds the "Meeting finished?" prompt waits before it stops the transcription (5 to 600).
+    pub meet_finish_secs: u32,
+    /// EsyMeet: minutes of silence on both sides before asking (1 to 60).
+    pub meet_quiet_mins: u32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -190,6 +196,9 @@ impl Default for Settings {
             meet_you: String::new(),
             meet_others: String::new(),
             meet_retention_days: 0,
+            meet_finish_ask: true,
+            meet_finish_secs: 5,
+            meet_quiet_mins: 2,
         }
     }
 }

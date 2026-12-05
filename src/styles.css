@@ -652,6 +652,12 @@ textarea.over { border-color: var(--et-red); }
 .meet-icon { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, 0.1); }
 .meet-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .meet-title { font-size: 13px; font-weight: 600; color: #fff; white-space: nowrap; }
+/* "Meeting finished?": Stop transcription fills with EsyType's purple over the countdown; its black text stays readable */
+.pill .copy.fill { position: relative; overflow: hidden; isolation: isolate; }
+.pill .copy.fill::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #cbbdf5; transform-origin: left; transform: scaleX(0);
+  animation: et-fill var(--secs, 5s) linear forwards; }
+@keyframes et-fill { to { transform: scaleX(1); } }
+.meet-prompt:not(:has(button)) { padding-right: 18px; }   /* "Transcription stopped": no buttons */
 @media (forced-colors: active) { .meet-icon { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; } }
 
 /* EsyMeet page: one card in every state (owner, 2 Dec, after the Mac design): the time large, Start or Pause and Stop,

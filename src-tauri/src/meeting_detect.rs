@@ -86,6 +86,7 @@ pub enum Event {
 }
 
 struct Stretch {
+    name: &'static str,
     since: u64,
     seen: Instant,
     prompted: bool,
@@ -108,7 +109,7 @@ impl Detector {
         for a in active {
             let fresh = self.stretches.get(a.key).is_none_or(|s| s.since != a.since);
             if fresh {
-                self.stretches.insert(a.key, Stretch { since: a.since, seen: now, prompted: false, answered: false });
+                self.stretches.insert(a.key, Stretch { name: a.name, since: a.since, seen: now, prompted: false, answered: false });
             }
         }
         // Calls that ended (the app let go of the microphone), or apps switched off while prompting.
@@ -151,8 +152,78 @@ impl Detector {
     }
 
     /// A meeting app is using the microphone now and is allowed: the tray offers "Start meeting transcription".
+    /// Its name too (Start uses it: "Meeting finished?" then follows that app).
     pub fn in_meeting(&self, enabled: bool, off: &[String]) -> Option<&'static str> {
-        self.stretches.keys().find(|k| enabled && !off.iter().any(|o| o == *k)).copied()
+        self.stretches.iter().find(|(k, _)| enabled && !off.iter().any(|o| o == *k)).map(|(_, s)| s.name)
+    }
+}
+
+/// Why EsyMeet asks "Meeting finished?" during a session (owner, 5 Dec 2026: a forgotten 1-hour session kept recording).
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum FinishReason {
+    /// The meeting app the session was started from let go of the microphone.
+    CallEnded,
+    /// Nobody spoke on either side for a while.
+    Quiet,
+}
+
+/// Settings > Meetings > When a meeting ends.
+pub struct FinishRules {
+    pub ask: bool,
+    pub quiet: Duration,
+    /// How long the app must be off the microphone before it counts as ended (a mute or device switch is shorter).
+    pub grace: Duration,
+}
+
+/// When to ask "Meeting finished?", with no Windows calls so it can be tested. Looked at only while recording (not
+/// while paused, and not while the question is showing).
+#[derive(Default)]
+pub struct FinishWatch {
+    /// When the session's meeting app was last seen on the microphone; None for a session started by hand.
+    app_seen: Option<Instant>,
+    /// This call's end was asked about already (until the app takes the microphone again).
+    end_asked: bool,
+    /// Silence counts from here at the earliest: Start, Resume, Not finished, or the last question.
+    quiet_from: Option<Instant>,
+}
+
+impl FinishWatch {
+    /// A new session; `from_app`: started from a detected meeting app.
+    pub fn start(&mut self, now: Instant, from_app: bool) {
+        *self = FinishWatch { app_seen: from_app.then_some(now), end_asked: false, quiet_from: Some(now) };
+    }
+
+    /// Recording again after a pause: the pause is not silence.
+    pub fn resume(&mut self, now: Instant) {
+        self.quiet_from = Some(now);
+    }
+
+    /// "Not finished": ask about silence only after another full stretch of it.
+    pub fn not_finished(&mut self, now: Instant) {
+        self.quiet_from = Some(now);
+    }
+
+    /// One look. `app_active`: whether the session's meeting app is on the microphone (None: started by hand);
+    /// `heard`: when speech was last cut into a piece on either side.
+    pub fn step(&mut self, now: Instant, app_active: Option<bool>, heard: Instant, r: &FinishRules) -> Option<FinishReason> {
+        if app_active == Some(true) {
+            self.app_seen = Some(now);
+            self.end_asked = false;
+        }
+        if !r.ask {
+            return None;
+        }
+        if app_active == Some(false) && !self.end_asked && self.app_seen.is_some_and(|seen| now.duration_since(seen) >= r.grace) {
+            self.end_asked = true;
+            self.quiet_from = Some(now);
+            return Some(FinishReason::CallEnded);
+        }
+        let from = self.quiet_from.map_or(heard, |q| q.max(heard));
+        if now.duration_since(from) >= r.quiet {
+            self.quiet_from = Some(now);
+            return Some(FinishReason::Quiet);
+        }
+        None
     }
 }
 
@@ -269,6 +340,46 @@ mod tests {
             println!("  {pid}: {:?}", sessions::program(pid));
         }
         println!("meeting apps: {:?}", read_active(Some("meet-capture.exe")));
+    }
+
+    #[test]
+    fn finish_rules() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let r = FinishRules { ask: true, quiet: Duration::from_secs(120), grace: Duration::from_secs(15) };
+        // Silence: asks after 2 min without speech, counted from the last piece
+        let mut w = FinishWatch::default();
+        w.start(at(0), false);
+        assert_eq!(w.step(at(100), None, at(0), &r), None);
+        assert_eq!(w.step(at(150), None, at(60), &r), None, "speech at 60 s: not yet");
+        assert_eq!(w.step(at(180), None, at(60), &r), Some(FinishReason::Quiet));
+        assert_eq!(w.step(at(182), None, at(60), &r), None, "not again straight away");
+        // Not finished: another full stretch of silence first
+        w.not_finished(at(200));
+        assert_eq!(w.step(at(310), None, at(60), &r), None);
+        assert_eq!(w.step(at(320), None, at(60), &r), Some(FinishReason::Quiet));
+        // Resume after a pause: the pause is not silence
+        w.resume(at(1000));
+        assert_eq!(w.step(at(1100), None, at(60), &r), None);
+        // Call ended: the app off the microphone for the grace period, asked once per call
+        let mut w = FinishWatch::default();
+        w.start(at(0), true);
+        assert_eq!(w.step(at(10), Some(true), at(10), &r), None);
+        assert_eq!(w.step(at(20), Some(false), at(20), &r), None, "a short gap (mute, device switch)");
+        assert_eq!(w.step(at(25), Some(false), at(25), &r), Some(FinishReason::CallEnded));
+        assert_eq!(w.step(at(40), Some(false), at(40), &r), None, "once per call");
+        // ... the app takes the microphone again: a later end asks again
+        assert_eq!(w.step(at(50), Some(true), at(50), &r), None);
+        assert_eq!(w.step(at(66), Some(false), at(66), &r), Some(FinishReason::CallEnded));
+        // Started from an app that is never seen again: still counts from the start
+        let mut w = FinishWatch::default();
+        w.start(at(0), true);
+        assert_eq!(w.step(at(16), Some(false), at(16), &r), Some(FinishReason::CallEnded));
+        // Switched off: never asks, but still follows the app
+        let off = FinishRules { ask: false, ..r };
+        let mut w = FinishWatch::default();
+        w.start(at(0), true);
+        assert_eq!(w.step(at(500), Some(false), at(0), &off), None);
     }
 
     fn zoom(since: u64) -> Active {

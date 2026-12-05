@@ -109,6 +109,9 @@ struct Shared {
 #[derive(Default)]
 struct MeetPrompt {
     detector: meeting_detect::Detector,
+    /// When to ask "Meeting finished?" during a session, and whether that question is showing.
+    finish: meeting_detect::FinishWatch,
+    asking: bool,
     showing: Option<&'static str>,
     gen: u64,
     tray_on: bool,
@@ -415,10 +418,26 @@ fn watch_meetings(app: &AppHandle) {
                 let _ = with_history(&app, |h| h.meeting_progress(id, "recording", ms));
             }
         }
-        let (enabled, off) = {
-            let s = app.state::<Shared>().settings.lock().unwrap().clone();
-            (s.meet_detect && !in_session, s.meet_off) // no prompt while a meeting is already being transcribed
-        };
+        let settings = app.state::<Shared>().settings.lock().unwrap().clone();
+        let (enabled, off) = (settings.meet_detect && !in_session, settings.meet_off.clone()); // no prompt while a meeting is being transcribed
+        // "Meeting finished?" (owner, 5 Dec): only while recording. The session is read before the prompt lock is taken.
+        let recording = app.state::<Shared>().session.lock().unwrap().as_ref().filter(|s| s.capture.is_some()).map(|s| (s.app.clone(), *s.heard.lock().unwrap()));
+        if let Some((from_app, heard)) = recording {
+            let app_active = from_app.as_ref().map(|n| meeting_detect::read_active(test_exe.as_deref()).iter().any(|a| a.name == n.as_str()));
+            let rules = finish_rules(&settings);
+            let shared = app.state::<Shared>();
+            let mut m = shared.meet.lock().unwrap();
+            if !m.asking {
+                if let Some(_reason) = m.finish.step(Instant::now(), app_active, heard, &rules) {
+                    trace!("meeting finished? {_reason:?}");
+                    m.asking = true;
+                    m.gen += 1;
+                    let gen = m.gen;
+                    drop(m);
+                    show_finish(&app, from_app.as_deref(), settings.meet_finish_secs.clamp(5, 600), gen);
+                }
+            }
+        }
         // Nothing is read while detection is off; an open prompt still goes.
         let active = if enabled { meeting_detect::read_active(test_exe.as_deref()) } else { Vec::new() };
         let shared = app.state::<Shared>();
@@ -466,6 +485,72 @@ fn watch_meetings(app: &AppHandle) {
     });
 }
 
+/// "Meeting finished?" rules from Settings > Meetings (test builds can shorten the waits).
+fn finish_rules(s: &Settings) -> meeting_detect::FinishRules {
+    #[allow(unused_mut)]
+    let mut r = meeting_detect::FinishRules { ask: s.meet_finish_ask, quiet: Duration::from_secs(s.meet_quiet_mins.clamp(1, 60) as u64 * 60), grace: Duration::from_secs(15) };
+    #[cfg(feature = "e2e")]
+    {
+        let secs = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u64>().ok()).map(Duration::from_secs);
+        r.quiet = secs("ESYTYPE_TEST_MEET_QUIET_SECS").unwrap_or(r.quiet);
+        r.grace = secs("ESYTYPE_TEST_MEET_END_GRACE_SECS").unwrap_or(r.grace);
+    }
+    r
+}
+
+/// Shows "Meeting finished?" with Stop transcription filling over `secs`. Unless answered (gen changes), the
+/// transcription stops when it is full, then "Transcription stopped · saved" shows for a moment. The countdown runs
+/// here, not in the prompt's page, so it stops the transcription even if that page is slow.
+fn show_finish(app: &AppHandle, from_app: Option<&str>, secs: u32, gen: u64) {
+    if let Some(w) = app.get_webview_window("prompt") {
+        let _ = w.emit("prompt", json!({ "kind": "finish", "app": from_app.unwrap_or(""), "seconds": secs }));
+        show_quietly(&w, true);
+    }
+    let a = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(secs as u64));
+        {
+            let shared = a.state::<Shared>();
+            let mut m = shared.meet.lock().unwrap();
+            if m.gen != gen || !m.asking {
+                return; // answered, or stopped another way
+            }
+            m.asking = false;
+            m.gen += 1;
+        }
+        trace!("meeting finished: stopped after the countdown");
+        let _ = meet_stop(a.clone());
+        let gen = a.state::<Shared>().meet.lock().unwrap().gen;
+        if let Some(w) = a.get_webview_window("prompt") {
+            let _ = w.emit("prompt", json!({ "kind": "stopped" }));
+            show_quietly(&w, true);
+        }
+        std::thread::sleep(Duration::from_secs(3));
+        if a.state::<Shared>().meet.lock().unwrap().gen == gen {
+            show_prompt(&a, None);
+        }
+    });
+}
+
+/// "Meeting finished?" answered: Stop transcription (stop: true) or Not finished.
+#[tauri::command]
+fn meet_finish(app: AppHandle, stop: bool) -> Result<(), String> {
+    {
+        let shared = app.state::<Shared>();
+        let mut m = shared.meet.lock().unwrap();
+        if !m.asking {
+            return Ok(());
+        }
+        m.asking = false;
+        m.gen += 1;
+        if !stop {
+            m.finish.not_finished(Instant::now());
+        }
+    }
+    show_prompt(&app, None);
+    if stop { meet_stop(app) } else { Ok(()) }
+}
+
 /// The prompt's buttons: Start transcription (start: true) or Not now.
 #[tauri::command]
 fn meet_answer(app: AppHandle, start: bool) {
@@ -481,7 +566,7 @@ fn meet_answer(app: AppHandle, start: bool) {
         let name = {
             let shared = app.state::<Shared>();
             let m = shared.meet.lock().unwrap();
-            m.detector.in_meeting(true, &[]).and_then(|k| meeting_detect::APPS.iter().find(|a| a.0 == k)).map(|a| a.1.to_string())
+            m.detector.in_meeting(true, &[]).map(str::to_string)
         };
         if let Err(e) = meet_start(&app, name.as_deref()) {
             eprintln!("meeting: {e}");
@@ -518,6 +603,8 @@ struct Session {
     recorded: Duration,
     /// Microphone pieces skipped as echo of the PC sound (9.3).
     echo: Arc<std::sync::atomic::AtomicUsize>,
+    /// When speech was last cut into a piece on either side (the "Meeting finished?" silence check).
+    heard: Arc<Mutex<Instant>>,
 }
 
 impl Session {
@@ -601,7 +688,7 @@ fn queue_piece(app: &AppHandle, meeting: i64, side: usize, offset_ms: u64, p: me
 /// Records a part of a session (a Start or a Resume), cutting each side into pieces at pauses (meet_segment) and
 /// queueing them for transcription behind any dictation. `offset`: time recorded before this part. Microphone pieces
 /// that are echo of the PC sound are skipped and counted in `echo` (9.3).
-fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration, echo: Arc<std::sync::atomic::AtomicUsize>) -> Result<capture::Capture, String> {
+fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration, echo: Arc<std::sync::atomic::AtomicUsize>, heard: Arc<Mutex<Instant>>) -> Result<capture::Capture, String> {
     let mic = app.state::<Shared>().settings.lock().unwrap().mic.clone();
     let dir = meeting_audio_dir().join(id.to_string()).join(format!("part-{part}"));
     let (tap, rx) = std::sync::mpsc::channel();
@@ -639,6 +726,7 @@ fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration, echo: Arc<
                 mic_at = at + v.len() as u64;
             }
             for p in seg[i].push(at, &v) {
+                *heard.lock().unwrap() = Instant::now();
                 pruner.add(i, p.start);
                 if i == 0 { held.push_back(p) } else { queue(1, p) }
             }
@@ -759,7 +847,8 @@ fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
     };
     let id = with_history(app, |h| h.meeting_start(&title, app_name))?;
     let echo = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let capture = match record_part(app, id, 0, Duration::ZERO, echo.clone()) {
+    let heard = Arc::new(Mutex::new(Instant::now()));
+    let capture = match record_part(app, id, 0, Duration::ZERO, echo.clone(), heard.clone()) {
         Ok(c) => c,
         Err(e) => {
             let _ = with_history(app, |h| h.meeting_finish(id, 0));
@@ -767,8 +856,9 @@ fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
         }
     };
     trace!("meeting started");
-    *session = Some(Session { id, app: app_name.map(str::to_string), capture: Some(capture), part: 0, recorded: Duration::ZERO, echo });
+    *session = Some(Session { id, app: app_name.map(str::to_string), capture: Some(capture), part: 0, recorded: Duration::ZERO, echo, heard });
     drop(session);
+    shared.meet.lock().unwrap().finish.start(Instant::now(), app_name.is_some());
     shared.meeting_live.store(true, Ordering::SeqCst);
     set_tray(app, "hidden");
     meet_tray_text(app, true);
@@ -816,10 +906,12 @@ fn meet_resume(app: AppHandle) -> Result<(), String> {
     let s = guard.as_mut().ok_or("No meeting is being transcribed.")?;
     if s.capture.is_none() {
         s.part += 1;
-        s.capture = Some(record_part(&app, s.id, s.part, s.recorded, s.echo.clone())?);
+        *s.heard.lock().unwrap() = Instant::now();
+        s.capture = Some(record_part(&app, s.id, s.part, s.recorded, s.echo.clone(), s.heard.clone())?);
     }
     let (id, ms) = (s.id, s.recorded.as_millis() as i64);
     drop(guard);
+    shared.meet.lock().unwrap().finish.resume(Instant::now()); // the pause is not silence
     with_history(&app, |h| h.meeting_progress(id, "recording", ms))?;
     let _ = app.emit("meet-state", ());
     Ok(())
@@ -837,6 +929,10 @@ fn meet_stop(app: AppHandle) -> Result<(), String> {
     let result = with_history(&app, |h| h.meeting_finish(s.id, ms));
     let _ = std::fs::remove_dir_all(meeting_audio_dir().join(s.id.to_string()));
     trace!("meeting stopped");
+    let asking = std::mem::take(&mut shared.meet.lock().unwrap().asking);
+    if asking {
+        show_prompt(&app, None); // stopped from the page or the tray while "Meeting finished?" was showing
+    }
     shared.meeting_live.store(false, Ordering::SeqCst);
     set_tray(&app, "hidden");
     meet_tray_text(&app, false);
@@ -2727,7 +2823,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");
