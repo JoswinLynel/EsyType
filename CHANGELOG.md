@@ -4,7 +4,14 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
-### 2026-12-05: "Meeting finished?" with an auto-stop countdown (test build, not released)
+## 0.8.0 (2026-12-06)
+
+EsyMeet asks "Meeting finished?" when the call ends or nobody speaks, and stops the transcription by itself if nobody answers.
+
+- **Installed on the owner's PC** over 0.7.3 after a checked backup (`D:\EsyAI\EsyType\backups\before-0.8.0 2026-12-06 1815`): database v11 intact (integrity ok), 28 dictations and 2 meetings kept, settings byte-for-byte unchanged, start with Windows kept; the speech model loads. The release program needs no Visual C++ runtime DLL and is built for AVX2.
+- **Download:** `download/EsyType_0.8.0_x64-setup.exe`, SHA-256 `3d9a41001ed5869f4d681e79bc6e223cb58ccd953123ca20c1b5648ce9b77705`.
+
+### 2026-12-05: "Meeting finished?" with an auto-stop countdown
 
 - **Owner request:** a 1-hour meeting kept being transcribed because Stop was forgotten.
 - **When it asks:** while recording, EsyMeet asks "Meeting finished?" when the meeting app ends the call (15 s off the microphone), or when nobody on either side speaks for 2 minutes. The silence can be set to 1, 2, 5 or 10 minutes.
@@ -18,9 +25,9 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 - **Tests:**
   - Unit 79/79.
   - New suite 16/16, twice: silence, unanswered stop, Not finished, 10 s countdown, no question during talk, the call ending.
-  - Affected suites stopped part-way, as the owner needed the PC. Passed: meeting, session, long talk, echo, meeting history.
-  - Saving 13/14: one crash-recovery check is to rerun.
-  - Not run yet: keys, navigation, theme, settings recovery, data.
+  - Affected suites passed: meeting 19/19, session 21/21, long talk 5/5, saving 14/14, echo 8/8, meeting history 16/16, navigation 17/17, theme 67/67, data 27/27, settings recovery 10/10, keys 11/11.
+  - Saving's crash check failed once (13/14) and passed on the rerun: Whisper cut a sentence differently.
+  - Keys failed its Right Ctrl check three times while the PC was in use, then passed three times in a row. The earlier build behaved the same way.
 - Record: `docs/testing/2026-12-05-esymeet-meeting-finished.md`.
 
 ## 0.7.3 (2026-12-02)
