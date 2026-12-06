@@ -4,6 +4,20 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-06: Update notification
+
+- **Owner decision:** tell people when a newer EsyType is out; the check is on by default and can be turned off.
+- **The check:**
+  - About a minute after start, then once a day, EsyType reads `download/latest.json` (a version number only) from GitHub.
+  - Offline or a bad file: nothing is shown, and it tries again the next day.
+  - Nothing is downloaded or installed by itself.
+- **What you see:**
+  - **Dictation page:** "EsyType 0.x is available", with Download (opens the installer's link in your browser), What's new (the changelog) and Not now (hidden until the next version).
+  - **Tray menu:** "Download EsyType 0.x".
+- **Settings > About:** a "Check for updates" switch and Check now.
+- **Security:** the links are built from a fixed address and a plain version number, never taken from the file.
+- **Releases** now update `download/latest.json`; 0.8.0 is listed there, so nobody is told about anything yet.
+
 ## 0.8.0 (2026-12-06)
 
 EsyMeet asks "Meeting finished?" when the call ends or nobody speaks, and stops the transcription by itself if nobody answers.

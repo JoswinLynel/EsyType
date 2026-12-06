@@ -88,6 +88,8 @@ pub struct Settings {
     pub meet_finish_secs: u32,
     /// EsyMeet: minutes of silence on both sides before asking (1 to 60).
     pub meet_quiet_mins: u32,
+    /// Look for a newer EsyType on GitHub once a day (owner, 6 Dec 2026: on by default). Nothing is installed by itself.
+    pub update_check: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -199,6 +201,7 @@ impl Default for Settings {
             meet_finish_ask: true,
             meet_finish_secs: 5,
             meet_quiet_mins: 2,
+            update_check: true,
         }
     }
 }

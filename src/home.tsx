@@ -6,7 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Settings, Status } from "./settings";
 import type { Entry } from "./history";
 import { PageTop } from "./hero";
-import { Banner, Icon, Switch } from "./ui";
+import { Banner, Icon, remember, remembered, Switch, toastError } from "./ui";
 
 type Usage = { words: number; audio_ms: number; dictations: number; since: string | null; streak: number; dictionary: number; snippets: number };
 type Go = "insights" | "history" | "dictionary" | "style";
@@ -31,6 +31,15 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
   const [usage, setUsage] = useState<Usage | null>(null);
   const [recent, setRecent] = useState<Entry[] | null>(null);
   const [mic, setMic] = useState<boolean | null>(null);
+  // A newer EsyType on GitHub (update check, 6 Dec 2026); "Not now" hides it until the next version.
+  const [update, setUpdate] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState(remembered("update_skip"));
+  useEffect(() => {
+    const get = () => invoke<string | null>("update_state").then(setUpdate).catch(() => {});
+    get();
+    const sub = listen("update", get);
+    return () => { sub.then((f) => f()); };
+  }, []);
 
   const load = useCallback(() => {
     invoke<Usage>("usage_summary").then(setUsage).catch(() => setUsage(null));
@@ -64,6 +73,11 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
       <h1 className="welcome">{first ? `Welcome back, ${first}` : "Welcome back"}</h1>
       {!status.shortcuts_ok && <Banner tone="red" action={<button className="btn sm" onClick={() => openSettings("shortcuts")}>Change shortcuts</button>}>A shortcut could not be registered; another app may be using it.</Banner>}
       {engine === "error" && <Banner tone="red" action={<button className="btn sm" onClick={() => openSettings("models")}>Speech model settings</button>}>The speech model could not be loaded, so dictation is not available.</Banner>}
+      {update && update !== skipped && <Banner tone="info" action={<span className="row">
+        <button className="btn sm primary" onClick={() => invoke("update_open", { what: "download" }).catch(toastError)}>Download</button>
+        <button className="btn sm" onClick={() => invoke("update_open", { what: "changes" }).catch(toastError)}>What&rsquo;s new</button>
+        <button className="btn sm" onClick={() => { remember("update_skip", update); setSkipped(update); }}>Not now</button>
+      </span>}><b>{`EsyType ${update} is available.`}</b> {`You have ${status.version}.`} Download it and run the installer; your settings, History and models are kept.</Banner>}
       {mic === false && (
         <section className="panel permission">
           <h2>EsyType needs your permission</h2>

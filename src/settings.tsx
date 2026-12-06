@@ -13,7 +13,7 @@ export type Model = {
 };
 export type Settings = { model: string; mic: string | null; threads: number; ptt: string; toggle: string; models_dir: string | null; start_with_windows: boolean;
   text_mode: "clean" | "verbatim"; clean_fillers_extended: boolean; clean_small_numbers_as_words: boolean; dictionary_hint: boolean; builtin_vocabulary: boolean;
-  undo_shortcut: string; paste_last_shortcut: string; undo_on_pill: boolean; undo_never: string[]; setup_done: boolean | null; theme: "system" | "dark" | "light"; user_name: string; glass_opacity: number; typing_wpm: number; max_record_minutes: number; sound_start: boolean; sound_stop: boolean; sound_volume: number; language: string; translate: boolean; ptt_key: string; double_tap: boolean; meet_detect: boolean; meet_off: string[]; meet_you: string; meet_others: string; meet_retention_days: number; meet_finish_ask: boolean; meet_finish_secs: number; meet_quiet_mins: number } & HistorySettings & StyleSettings;
+  undo_shortcut: string; paste_last_shortcut: string; undo_on_pill: boolean; undo_never: string[]; setup_done: boolean | null; theme: "system" | "dark" | "light"; user_name: string; glass_opacity: number; typing_wpm: number; max_record_minutes: number; sound_start: boolean; sound_stop: boolean; sound_volume: number; language: string; translate: boolean; ptt_key: string; double_tap: boolean; meet_detect: boolean; meet_off: string[]; meet_you: string; meet_others: string; meet_retention_days: number; meet_finish_ask: boolean; meet_finish_secs: number; meet_quiet_mins: number; update_check: boolean } & HistorySettings & StyleSettings;
 export type Status = {
   settings: Settings;
   models: { model: Model; installed: boolean; fit: "ok" | "ram" | "disk" }[];
@@ -55,7 +55,7 @@ const LABELS: Record<string, string> = {
   history_retention_days: "Keep history", history_record_app: "Note the program", history_keep_raw: "Keep the original transcription",
   text_mode: "Clean or Verbatim", clean_fillers_extended: "Extra fillers", clean_small_numbers_as_words: "Zero to nine as words",
   dictionary_hint: "Dictionary hint", builtin_vocabulary: "Correct common product names", style_default: "Style for other apps", style_rules: "Style rules for apps", style_custom: "Custom style",
-  undo_shortcut: "Undo shortcut", paste_last_shortcut: "Paste last shortcut", undo_on_pill: "Undo on the pill", undo_never: "Programs without Undo", theme: "Theme", user_name: "Your name", glass_opacity: "Pill and prompt glass", typing_wpm: "Typing speed", max_record_minutes: "Maximum recording length", sound_start: "Start sound", sound_stop: "Stop sound", sound_volume: "Sound volume", language: "Language", translate: "Translate to English", ptt_key: "Push to talk on one key", double_tap: "Double-tap for hands-free", meet_detect: "Detect meetings", meet_off: "Meeting apps switched off", meet_you: "Your name in meeting transcripts", meet_others: "Name for the other people", meet_retention_days: "Keep meetings", meet_finish_ask: "Ask when a meeting seems finished", meet_finish_secs: "Stop automatically after", meet_quiet_mins: "Ask after nobody speaks for",
+  undo_shortcut: "Undo shortcut", paste_last_shortcut: "Paste last shortcut", undo_on_pill: "Undo on the pill", undo_never: "Programs without Undo", theme: "Theme", user_name: "Your name", glass_opacity: "Pill and prompt glass", typing_wpm: "Typing speed", max_record_minutes: "Maximum recording length", sound_start: "Start sound", sound_stop: "Stop sound", sound_volume: "Sound volume", language: "Language", translate: "Translate to English", ptt_key: "Push to talk on one key", double_tap: "Double-tap for hands-free", meet_detect: "Detect meetings", meet_off: "Meeting apps switched off", meet_you: "Your name in meeting transcripts", meet_others: "Name for the other people", meet_retention_days: "Keep meetings", meet_finish_ask: "Ask when a meeting seems finished", meet_finish_secs: "Stop automatically after", meet_quiet_mins: "Ask after nobody speaks for", update_check: "Check for updates",
 };
 
 export function SettingsProblem({ p, onDismiss }: { p: NonNullable<Status["settings_problem"]>; onDismiss: () => void }) {
@@ -436,6 +436,36 @@ function GlassSlider({ s, save }: { s: Settings; save: (p: Partial<Settings>) =>
             : "Lower lets more of what is behind show through; 100% is solid."}
         </span>
         {v !== GLASS.recommended && <button className="btn sm" onClick={() => setV(GLASS.recommended)}>Use recommended ({GLASS.recommended}%)</button>}
+      </div>
+    </div>
+  );
+}
+
+/** Settings > About: the daily update check (owner, 6 Dec 2026: on by default) and Check now. Nothing installs by itself. */
+function Updates({ s, save, version }: { s: Settings; save: (p: Partial<Settings>) => void; version: string }) {
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<{ text: string; newer?: boolean } | null>(null);
+  const check = async () => {
+    setChecking(true);
+    setResult(null);
+    try {
+      const v = await invoke<string | null>("update_check");
+      setResult(v ? { text: `EsyType ${v} is available.`, newer: true } : { text: `You have the latest version (${version}).` });
+    } catch (e) {
+      setResult({ text: String(e) });
+    }
+    setChecking(false);
+  };
+  return (
+    <div style={{ display: "grid", gap: 8, justifySelf: "stretch", margin: "6px 0" }}>
+      <div className="switch-row">
+        <span><span className="switch-title">Check for updates</span><span className="small">Once a day EsyType reads a small version file from GitHub, and tells you on the Dictation page and in the tray menu when a newer version is out. Nothing about you is sent, and nothing is installed by itself.</span></span>
+        <Switch on={s.update_check} set={(v) => save({ update_check: v })} label="Check for updates" />
+      </div>
+      <div className="row" style={{ alignItems: "center" }}>
+        <button className="btn" disabled={checking} onClick={check}>{checking ? "Checking…" : "Check now"}</button>
+        {result?.newer && <button className="btn primary" onClick={() => invoke("update_open", { what: "download" }).catch(toastError)}>Download</button>}
+        <span className="small" role="status">{result?.text}</span>
       </div>
     </div>
   );
@@ -827,7 +857,8 @@ export function SettingsPage({ section, status, save, refresh, progress, setProg
         <p className="small">Version {status.version}</p>
         <p>Private voice typing by EsyAI. Make Life Esy.</p>
         <p><a href="#" onClick={(e) => { e.preventDefault(); invoke("open_website").catch(toastError); }}>esyai.co.uk</a></p>
-        <p className="small">Runs on this PC. The only internet use is downloading the speech model you choose, from a fixed address, checked before use. No account.</p>
+        <p className="small">Runs on this PC. It uses the internet only to download the speech model you choose (from a fixed address, checked before use) and, unless you turn it off, to check once a day for a newer EsyType. No account.</p>
+        <Updates s={s} save={save} version={status.version} />
         <button className="btn" onClick={openSetup}>Run setup again</button>
         <p className="small">Walks through the first-run steps with your current choices. Nothing is deleted or reset.</p>
         <details className="small acknowledgements">

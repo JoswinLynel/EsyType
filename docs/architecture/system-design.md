@@ -453,8 +453,8 @@ Statistics are kept in `daily_stats` so that clearing history does not erase Ins
 | Request | When | Destination | Can be disabled |
 |---|---|---|---|
 | Model download | Only when the user selects a model | `huggingface.co` and the storage hosts it redirects to (later an ESYAI mirror) | Not needed after install |
-| Update check | On start and daily | An ESYAI update address, to be provided | Yes, in Settings |
-| Update download | When the user accepts an update | Same | Yes |
+| Update check (`update.rs`, from 0.9.0) | About a minute after start, then daily | `raw.githubusercontent.com/JoswinLynel/EsyType/main/download/latest.json` (a version number only) | Yes, Settings > About (on by default, owner, 6 Dec 2026) |
+| Update download | When the user clicks Download | Done by the user's browser, not by EsyType: the installer's GitHub link, built from the version number | Not needed |
 | WebView2 runtime | Only by the installer, only on PCs that lack it | Microsoft | Offline installer variant bundles it |
 
 There are no others. Specifically: no analytics, no crash upload, no licence check, no remote fonts (Barlow and Instrument Serif are bundled), no remote images or scripts.
@@ -467,7 +467,7 @@ This table is reproduced in the app under Settings → Data and Privacy and in `
 - Network code exists in exactly two Rust modules (model downloads and the updater).
 - The UI can call only the commands listed in the Tauri capability files; each command validates its input.
 - The helper process has no network code.
-- Updates are verified by signature before they are applied. The installer and executables are to be Authenticode-signed (certificate to be procured by ESYAI).
+- EsyType never downloads or runs an update itself: the user downloads the installer and runs it. The links it opens are built from a fixed address and a version that must be plain numbers, never taken from the version file. The installer and executables are to be Authenticode-signed (certificate to be procured by ESYAI).
 - Model files are verified by hash before use.
 - A test in the release checklist runs a full dictation with the network adapter disabled.
 

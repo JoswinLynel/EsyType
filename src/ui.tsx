@@ -171,10 +171,10 @@ export function ToastHost() {
 // ---------- banners and empty states ----------
 
 /** A lasting message in the page: red for something that does not work, amber for something to know. */
-export function Banner({ tone, children, action }: { tone: "red" | "amber"; children: ReactNode; action?: ReactNode }) {
+export function Banner({ tone, children, action }: { tone: "red" | "amber" | "info"; children: ReactNode; action?: ReactNode }) {
   return (
     <div className={"banner " + tone} role={tone === "red" ? "alert" : "status"}>
-      <Icon name="alert" size={18} />
+      <Icon name={tone === "info" ? "info" : "alert"} size={18} />
       <div className="banner-text">{children}</div>
       {action}
     </div>

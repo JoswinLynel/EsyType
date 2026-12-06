@@ -30,6 +30,7 @@ mod notes;
 mod models;
 mod settings;
 mod stt;
+mod update;
 
 use serde_json::json;
 use settings::Settings;
@@ -102,6 +103,9 @@ struct Shared {
     session: Mutex<Option<Session>>,
     /// A session is open: the tray keeps its recording icon through dictations in between.
     meeting_live: AtomicBool,
+    /// A newer EsyType on GitHub (update::check), and the tray menu, which gains a Download line for it.
+    update: Mutex<Option<String>>,
+    tray_menu: Mutex<Option<tauri::menu::Menu<tauri::Wry>>>,
 }
 
 /// The "Meeting detected" prompt: the rules, the app it is showing for (None: hidden), a counter so an old fade timer
@@ -248,6 +252,86 @@ fn microphone_allowed() -> bool {
 #[tauri::command]
 fn open_website() -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg("https://esyai.co.uk").spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+// ---------- update check (owner, 6 Dec 2026) ----------
+
+/// Where the version file is read from; test builds can point at a local file server.
+fn update_url() -> String {
+    #[cfg(feature = "e2e")]
+    if let Ok(u) = std::env::var("ESYTYPE_TEST_UPDATE_URL") {
+        return u;
+    }
+    update::LATEST_URL.into()
+}
+
+/// Asks GitHub and records the answer: the Home banner and the tray's Download line follow it.
+fn run_update_check(app: &AppHandle) -> Result<Option<String>, String> {
+    let found = update::check(&update_url(), env!("CARGO_PKG_VERSION"))?;
+    let shared = app.state::<Shared>();
+    let before = std::mem::replace(&mut *shared.update.lock().unwrap(), found.clone());
+    if found != before {
+        let menu = shared.tray_menu.lock().unwrap().clone(); // not held while the menu changes (see watch_meetings)
+        if let Some(menu) = menu {
+            if before.is_some() {
+                let _ = menu.remove_at(0);
+            }
+            if let Some(v) = &found {
+                if let Ok(item) = tauri::menu::MenuItem::with_id(app, "update", format!("Download EsyType {v}"), true, None::<&str>) {
+                    let _ = menu.insert(&item, 0);
+                }
+            }
+        }
+        let _ = app.emit("update", ());
+    }
+    Ok(found)
+}
+
+/// About a minute after start, then once a day (wall-clock time, so a PC that slept all night still checks).
+fn watch_updates(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        #[allow(unused_mut)]
+        let mut first = Duration::from_secs(60);
+        #[cfg(feature = "e2e")]
+        if std::env::var_os("ESYTYPE_TEST_UPDATE_URL").is_some() {
+            first = Duration::from_secs(3);
+        }
+        std::thread::sleep(first);
+        let mut last: Option<std::time::SystemTime> = None;
+        loop {
+            let due = last.map_or(true, |t| t.elapsed().map_or(true, |e| e >= Duration::from_secs(24 * 3600)));
+            if due && app.state::<Shared>().settings.lock().unwrap().update_check {
+                if let Err(_e) = run_update_check(&app) {
+                    trace!("update check: {_e}"); // trace! is empty outside test builds
+                }
+                last = Some(std::time::SystemTime::now());
+            }
+            std::thread::sleep(Duration::from_secs(600));
+        }
+    });
+}
+
+#[tauri::command]
+fn update_state(app: AppHandle) -> Option<String> {
+    app.state::<Shared>().update.lock().unwrap().clone()
+}
+
+/// Settings' "Check now": the newer version, or None when this one is the latest.
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || run_update_check(&app)).await.map_err(|e| e.to_string())?
+}
+
+/// Opens the new installer's download or the changelog in the browser. Only these two addresses can be opened.
+#[tauri::command]
+fn update_open(app: AppHandle, what: String) -> Result<(), String> {
+    let url = match what.as_str() {
+        "changes" => update::CHANGES_URL.to_string(),
+        "download" => update::download_url(&app.state::<Shared>().update.lock().unwrap().clone().ok_or("No update is available.")?),
+        _ => return Err("Unknown link.".into()),
+    };
+    std::process::Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2046,10 +2130,12 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let clean = CheckMenuItem::with_id(app, "clean", "Clean mode", true, on, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit EsyType", true, None::<&str>)?;
     *app.state::<Shared>().tray_clean.lock().unwrap() = Some(clean.clone());
+    let menu = Menu::with_items(app, &[&open, &pad, &meet, &prefs, &clean, &quit])?;
+    *app.state::<Shared>().tray_menu.lock().unwrap() = Some(menu.clone());
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().cloned().expect("app icon"))
         .tooltip(TRAY_TIP)
-        .menu(&Menu::with_items(app, &[&open, &pad, &meet, &prefs, &clean, &quit])?)
+        .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "open" => show_main(app),
@@ -2062,6 +2148,9 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                 let _ = app.emit_to("main", "open-tab", "settings");
             }
             "meet-start" => meet_tray(app),
+            "update" => {
+                let _ = update_open(app.clone(), "download".into());
+            }
             "clean" => {
                 let s = app.state::<Shared>();
                 let mut new = s.settings.lock().unwrap().clone();
@@ -2768,6 +2857,8 @@ fn main() {
             tray_meet: Mutex::new(None),
             session: Mutex::new(None),
             meeting_live: AtomicBool::new(false),
+            update: Mutex::new(None),
+            tray_menu: Mutex::new(None),
         })
         .setup(move |app| {
             let theme = app.state::<Shared>().settings.lock().unwrap().theme.clone();
@@ -2779,6 +2870,7 @@ fn main() {
             create_tray(app.handle())?;
             watch_meetings(app.handle());
             finish_leftovers(app.handle());
+            watch_updates(app.handle());
             // Test builds only: a meeting session from the start (with ESYTYPE_TEST_MEET_SYSTEM_FILE: a known talk), for
             // timing dictation while a meeting is transcribed.
             #[cfg(feature = "e2e")]
@@ -2823,7 +2915,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, update_state, update_check, update_open, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");
