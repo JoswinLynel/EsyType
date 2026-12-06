@@ -4,6 +4,13 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+## 0.9.0 (2026-12-06)
+
+EsyType tells you when a newer version is out, with a Download button. It never installs anything by itself.
+
+- **Installed on the owner's PC** over 0.8.0 after a checked backup (`D:\EsyAI\EsyType\backups\before-0.9.0 2026-12-06 2044`): database v11 intact (integrity ok), 28 dictations and 2 meetings kept, settings byte-for-byte unchanged, start with Windows kept. The release program needs no Visual C++ runtime DLL and is built for AVX2.
+- **Download:** `download/EsyType_0.9.0_x64-setup.exe`, SHA-256 `7f35713052d1b5c4a1e4fb1abebd1e2f750b464bdea11913e3496fcd2179836c`. `download/latest.json` now says 0.9.0, so 0.9.0 is the first version that can tell people about the next one.
+
 ### 2026-12-06: Update notification
 
 - **Owner decision:** tell people when a newer EsyType is out; the check is on by default and can be turned off.

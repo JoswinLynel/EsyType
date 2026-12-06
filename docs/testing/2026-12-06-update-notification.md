@@ -1,6 +1,6 @@
 # Update notification. Test record
 
-**Date:** 6 December 2026 · **Owner decision:** build it, check on by default · **Build:** e2e test build only · **Production: not changed** (0.8.0) · **Nothing downloaded; no dependency added (reqwest was already used for models); no database change**
+**Date:** 6 December 2026 · **Owner decision:** build it, check on by default · **Build:** e2e test build only · **Released in 0.9.0** (6 Dec, installed over 0.8.0 on the owner's PC) · **Nothing downloaded; no dependency added (reqwest was already used for models); no database change**
 
 ## 1. What was built
 
@@ -33,5 +33,5 @@
 ## 3. Not tested yet
 
 - **The tray line:** the tray menu belongs to Windows' taskbar, which the suites do not click. The code that adds it is the same path as the banner (one state, one event).
-- **The real GitHub address:** `download/latest.json` goes live when this is pushed. A release build reading it is checked when the next version is released.
+- **The real GitHub address:** GitHub serves `download/latest.json` (checked with curl). Installed 0.9.0 reads it and finds itself up to date; telling people about a newer version from GitHub itself will first happen with the next release.
 - **Download and What's new:** they open the browser, which the tests must not touch. Both use the same `explorer.exe <link>` call as the website link in About.
