@@ -4,6 +4,19 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
 ## Unreleased
 
+### 2026-12-07: Fewer invented words, faster meeting search, a smooth pill, Help & contact
+
+- **Fewer invented words in long meetings:** a long talk is cut at its quietest moment in the last 5 s (usually a comma pause) instead of at exactly 15 s. On a 95 s talk of long sentences, word errors fell from 9.2% to 0.8%, and the invented endings at the cuts are gone.
+- **Faster meeting search:** a full-text index of meeting lines (database v12). It finds the same things as before (any part of a word, any case). Deleted meetings leave nothing in the index.
+- **Smooth pill:**
+  - It appears once, at its final size, and fades in. Before, it jumped four times in its first 90 ms.
+  - "Listening" and recording now have the same shape.
+  - It fades out.
+- **Help & contact** (sidebar, and in Settings):
+  - Write to EsyAI to report a problem, ask a question or suggest an idea. Sent only when you press Send, through the EsyAI website, to info@esyai.co.uk.
+  - When reporting a problem you can include a **problem report**: version, Windows, processor, memory, speech model, main settings and EsyType's recent error messages. Never dictations, meetings, paths or device names. You see it before it is sent. "Copy problem report" copies it.
+- EsyType keeps a short local log of its own error messages (`problems.log`, last 50) for the problem report.
+
 ## 0.9.0 (2026-12-06)
 
 EsyType tells you when a newer version is out, with a Download button. It never installs anything by itself.

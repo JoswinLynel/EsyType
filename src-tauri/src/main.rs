@@ -31,6 +31,7 @@ mod models;
 mod settings;
 mod stt;
 mod update;
+mod support;
 
 use serde_json::json;
 use settings::Settings;
@@ -172,15 +173,29 @@ const TRAY_TIP: &str = "EsyType: hold your shortcut to dictate";
 
 fn pill(app: &AppHandle, state: &str, message: &str) {
     set_tray(app, state);
-    if state != "hidden" {
-        app.state::<Shared>().pill_gen.fetch_add(1, Ordering::SeqCst);
+    if state == "error" || state == "unsure" {
+        support::note(message); // EsyType's own message, never the dictated text
     }
+    let gen = if state != "hidden" { app.state::<Shared>().pill_gen.fetch_add(1, Ordering::SeqCst) + 1 } else { app.state::<Shared>().pill_gen.load(Ordering::SeqCst) };
     if let Some(w) = app.get_webview_window("pill") {
         let _ = w.emit("pill", json!({ "state": state, "message": message }));
-        // Shown without activating, so the caret stays in the user's document.
-        show_quietly(&w, state != "hidden");
+        if state != "hidden" {
+            // Shown without activating, so the caret stays in the user's document.
+            show_quietly(&w, true);
+        } else {
+            // The page fades the pill out and lays out the next "listening" pill while it is invisible, so the next
+            // show is already the right size and its first frame is not the old pill (owner, 7 Dec: the pill stuttered).
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(PILL_FADE);
+                if app.state::<Shared>().pill_gen.load(Ordering::SeqCst) == gen {
+                    show_quietly(&w, false);
+                }
+            });
+        }
     }
 }
+const PILL_FADE: Duration = Duration::from_millis(220);
 
 /// Hides the pill after `ms`, unless it has shown anything since (a later dictation keeps its own pill and timer).
 fn hide_pill_after(app: &AppHandle, ms: u64) {
@@ -332,6 +347,36 @@ fn update_open(app: AppHandle, what: String) -> Result<(), String> {
         _ => return Err("Unknown link.".into()),
     };
     std::process::Command::new("explorer.exe").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+// ---------- help and contact (owner, 7 Dec 2026) ----------
+
+/// Settings > Help & contact: the problem report (shown before it is copied or sent).
+#[tauri::command]
+fn problem_report(app: AppHandle) -> String {
+    let s = app.state::<Shared>();
+    let settings = s.settings.lock().unwrap().clone();
+    let loaded = s.loaded.lock().unwrap().clone();
+    let threads = settings::effective_threads(settings.threads, logical(), physical());
+    support::report(&settings, &hardware::detect(), loaded.as_deref(), threads)
+}
+
+/// Sends the contact form to EsyAI through its website, with the problem report if `attach`.
+#[tauri::command]
+async fn contact_send(app: AppHandle, name: String, email: String, topic: String, message: String, attach: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let report = attach.then(|| problem_report(app.clone()));
+        let msg = support::message(&name, &email, &topic, &message, report.as_deref())?;
+        #[allow(unused_mut)]
+        let mut url = support::CONTACT_URL.to_string();
+        #[cfg(feature = "e2e")]
+        if let Ok(u) = std::env::var("ESYTYPE_TEST_CONTACT_URL") {
+            url = u; // test builds: a local server, never the website
+        }
+        support::send(&url, &msg)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -935,6 +980,7 @@ fn meet_start(app: &AppHandle, app_name: Option<&str>) -> Result<(), String> {
     let capture = match record_part(app, id, 0, Duration::ZERO, echo.clone(), heard.clone()) {
         Ok(c) => c,
         Err(e) => {
+            support::note(&format!("A meeting transcription could not start: {e}"));
             let _ = with_history(app, |h| h.meeting_finish(id, 0));
             return Err(e);
         }
@@ -1130,13 +1176,19 @@ fn meet_apps() -> Vec<(String, String)> {
 
 /// Sizes the pill window to the pill (CSS pixels) and keeps it at the bottom centre of the main screen's work area.
 fn place_pill(win: &tauri::WebviewWindow, w: f64, h: f64) {
-    let _ = win.set_size(tauri::LogicalSize::new(w, h));
-    if let Ok(Some(m)) = win.primary_monitor() {
+    if let (Ok(Some(m)), Ok(hwnd)) = (win.primary_monitor(), win.hwnd()) {
         let sf = m.scale_factor();
         let area = m.work_area();
-        let x = area.position.x + ((area.size.width as f64 - w * sf) / 2.0) as i32;
+        let (pw, ph) = ((w * sf).round() as i32, (h * sf).round() as i32);
+        let x = area.position.x + (area.size.width as i32 - pw) / 2;
         let y = area.position.y + area.size.height as i32 - ((h + 24.0) * sf) as i32;
-        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+        // Size and place in one step: two steps showed the pill a frame at the old place as it changed shape (7 Dec).
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+        unsafe {
+            let _ = SetWindowPos(windows::Win32::Foundation::HWND(hwnd.0 as _), None, x, y, pw, ph, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    } else {
+        let _ = win.set_size(tauri::LogicalSize::new(w, h));
     }
 }
 
@@ -1187,10 +1239,10 @@ fn start(app: &AppHandle, mode: Mode, pressed: Instant) {
         return;
     }
     let target = insert::foreground();
-    pill(app, "listening", "");
+    let hands_free = if matches!(mode, Mode::Toggle) { "hands-free" } else { "" };
+    pill(app, "listening", hands_free); // the same shape as the recording pill, so it does not jump when sound starts
     let mic = s.settings.lock().unwrap().mic.clone();
     let (a1, a2) = (app.clone(), app.clone());
-    let hands_free = if matches!(mode, Mode::Toggle) { "hands-free" } else { "" };
     {
         let st = s.settings.lock().unwrap();
         if st.sound_start {
@@ -1766,6 +1818,7 @@ fn load_model(app: &AppHandle, id: String) {
                 let _ = app.emit("status", json!({ "engine": "ready", "model": id }));
             }
             Err(e) => {
+                support::note(&format!("The {id} speech model failed to load: {e}"));
                 let _ = app.emit("status", json!({ "engine": "error", "model": id, "error": e }));
             }
         }
@@ -2792,6 +2845,12 @@ fn pill_stop(app: AppHandle) {
 }
 
 fn main() {
+    // A crash leaves a line in the problem log (the default message still goes to the console).
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        support::note(&format!("EsyType stopped unexpectedly: {info}"));
+        default_hook(info);
+    }));
     let (mut settings, settings_problem) = settings::load();
     models::set_dir(settings.models_dir.as_ref().map(Into::into));
     // Decided in memory only (the file is written at the next save, as before): starting never rewrites settings.json.
@@ -2915,7 +2974,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, update_state, update_check, update_open, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, update_state, update_check, update_open, problem_report, contact_send, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");

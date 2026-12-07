@@ -63,9 +63,10 @@ EsyType lives in the system tray and can start with Windows. English by default;
 ## Privacy
 
 - Audio and text **never leave your PC**, meetings included: a meeting's audio is deleted as soon as it is transcribed. No account, no telemetry, no cloud transcription.
-- The internet is used for two things only:
+- The internet is used for three things only:
   - the one-time download of the speech model you pick, from the whisper.cpp project's files on Hugging Face (a pinned version);
-  - from 0.9.0, a daily check for a newer EsyType, which reads [`download/latest.json`](download/latest.json) from this repository. Nothing about you is sent, and nothing is installed by itself. Turn it off in Settings > About.
+  - from 0.9.0, a daily check for a newer EsyType, which reads [`download/latest.json`](download/latest.json) from this repository. Nothing about you is sent, and nothing is installed by itself. Turn it off in Settings > About;
+  - a message you write to EsyAI in Help & contact, sent only when you press Send (through the EsyAI website, to info@esyai.co.uk). When you report a problem you can include a problem report: version, Windows, processor, memory, speech model, main settings and EsyType's recent error messages, never your dictations or meetings. You see it before it is sent.
 - Your data lives in `%LOCALAPPDATA%\EsyAI\EsyType`: settings, History, Dictionary, Snippets and notes. You can export it, back it up or delete it at any time.
 
 ## Accuracy

@@ -386,8 +386,10 @@ const LANGUAGES: [string, string][] = [["en", "English"], ["auto", "Detect autom
 /** The Settings panel's sections (Mac design system, Settings), in sidebar order. */
 export const SECTIONS = [
   ["general", "General"], ["shortcuts", "Shortcuts"], ["recording", "Recording"], ["speech", "Speech"], ["models", "Models"],
-  ["meetings", "Meetings"], ["privacy", "History & Privacy"], ["permissions", "Permissions"], ["about", "About"],
+  ["meetings", "Meetings"], ["privacy", "History & Privacy"], ["permissions", "Permissions"], ["help", "Help & contact"], ["about", "About"],
 ] as const;
+/** The last sections, listed under "EsyType" in the panel's sidebar. */
+const APP_SECTIONS = 2;
 export type Section = (typeof SECTIONS)[number][0];
 
 /** Settings > Meetings (EsyMeet plan 8.2): whether EsyType offers to transcribe when a meeting starts, and for which apps. */
@@ -468,6 +470,68 @@ function Updates({ s, save, version }: { s: Settings; save: (p: Partial<Settings
         <span className="small" role="status">{result?.text}</span>
       </div>
     </div>
+  );
+}
+
+/** Settings > Help & contact (owner, 7 Dec 2026): a message to EsyAI through its website (it reaches info@esyai.co.uk),
+ *  with the problem report when reporting a problem, and Copy problem report. The report is shown before it is sent and
+ *  holds nothing the user said or wrote. Nothing is sent until Send is pressed. */
+const TOPICS = [["problem", "Report a problem"], ["question", "Ask a question"], ["idea", "Suggest an idea"]] as const;
+function Help() {
+  const [topic, setTopic] = useState<string>("problem");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [text, setText] = useState("");
+  const [attach, setAttach] = useState(true);
+  const [report, setReport] = useState("");
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { invoke<string>("problem_report").then(setReport).catch(() => {}); }, []);
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSending(true);
+    setResult(null);
+    try {
+      await invoke("contact_send", { name, email, topic, message: text, attach: topic === "problem" && attach });
+      setResult({ ok: true, text: `Sent. Thank you: EsyAI will reply to ${email.trim()}.` });
+      setText("");
+    } catch (err) {
+      setResult({ ok: false, text: String(err) });
+    }
+    setSending(false);
+  };
+  const problem = topic === "problem";
+  return (
+    <>
+      <section className="panel" id="set-contact">
+        <h2>Contact EsyAI</h2>
+        <p className="small">Report a problem, ask a question or suggest an idea. Your message goes to EsyAI (info@esyai.co.uk) through the EsyAI website, and the reply comes to your email. EsyType sends what you write here only when you press Send.</p>
+        <form onSubmit={send} className="contact-form">
+          <div className="seg" role="group" aria-label="What is it about?">
+            {TOPICS.map(([id, label]) => <button type="button" key={id} className={topic === id ? "on" : ""} aria-pressed={topic === id} onClick={() => setTopic(id)}>{label}</button>)}
+          </div>
+          <div className="row" style={{ gap: 12 }}>
+            <label className="field" style={{ flex: 1 }}><span>Your name</span><input type="text" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={100} required /></label>
+            <label className="field" style={{ flex: 1 }}><span>Your email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={200} required /></label>
+          </div>
+          <label className="field"><span>{problem ? "What happened?" : "Message"}</span>{/* new box per topic: its name follows the label */}
+            <textarea key={topic} value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} required
+              placeholder={problem ? "What were you doing, what did you expect, and what happened instead?" : ""} />
+          </label>
+          {problem && <label className="row"><input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} /><span>Include the problem report (shown below)</span></label>}
+          <div className="row" style={{ alignItems: "center" }}>
+            <button className="btn primary" type="submit" disabled={sending}>{sending ? "Sending…" : "Send"}</button>
+            <span className="small" role="status">{result?.text}</span>
+          </div>
+        </form>
+      </section>
+      <section className="panel" id="set-report">
+        <h2>Problem report</h2>
+        <p className="small">EsyType’s version, Windows, the processor, memory, speech model, main settings and EsyType’s own recent error messages. None of your dictations, meetings, notes, file paths or device names.</p>
+        <div className="row"><button className="btn" onClick={() => invoke("copy_text", { text: report }).then(() => toast("Problem report copied."), toastError)}>Copy problem report</button></div>
+        <details className="small"><summary>See what is in it</summary><pre className="report">{report}</pre></details>
+      </section>
+    </>
   );
 }
 
@@ -612,10 +676,10 @@ export function SettingsPanel({ section, setSection, close, ...rest }: Parameter
         <aside className="settings-side">
           <nav className="side-nav" aria-label="Settings sections" onKeyDown={arrows}>
             <span className="side-eyebrow">Settings</span>
-            {SECTIONS.slice(0, -1).map(row)}
+            {SECTIONS.slice(0, -APP_SECTIONS).map(row)}
             <span className="side-rule" />
             <span className="side-eyebrow">EsyType</span>
-            {row(SECTIONS[SECTIONS.length - 1])}
+            {SECTIONS.slice(-APP_SECTIONS).map(row)}
           </nav>
           <p className="settings-foot"><span>EsyType {rest.status.version}</span><span title="Everything runs on this PC"><Icon name="lock" size={14} /> On this PC</span></p>
         </aside>
@@ -842,7 +906,7 @@ export function SettingsPage({ section, status, save, refresh, progress, setProg
 
       {is("privacy") && <section className="panel" id="set-privacy">
         <h2>Data and privacy</h2>
-        <p className="small"><Icon name="lock" size={14} /> Dictation runs on this PC. Your voice is never recorded to disk, and nothing you say or write is sent anywhere.</p>
+        <p className="small"><Icon name="lock" size={14} /> Dictation runs on this PC. Your voice is never recorded to disk, and nothing you say or write is sent anywhere, unless you send a message to EsyAI from Help & contact.</p>
         <dl className="facts">
           <div><dt>Settings, History, Dictionary, Snippets, notes · {size(status.data_bytes)}</dt><dd>{status.data_dir}</dd><dd><button className="btn sm" onClick={() => invoke("open_folder", { which: "data" }).catch(toastError)}>Open folder</button></dd></div>
           <div><dt>Speech models · {size(status.models_bytes)}</dt><dd>{status.models_dir}</dd><dd><button className="btn sm" onClick={() => invoke("open_folder", { which: "models" }).catch(toastError)}>Open folder</button></dd></div>
@@ -851,13 +915,15 @@ export function SettingsPage({ section, status, save, refresh, progress, setProg
         <DataTools status={status} refresh={refresh} />
       </section>}
 
+      {is("help") && <Help />}
+
       {is("about") && <section className="panel about" id="set-about">
         <img src={iconUrl} width={60} height={60} alt="" className="about-icon" />
         <p className="empty-title">EsyType</p>
         <p className="small">Version {status.version}</p>
         <p>Private voice typing by EsyAI. Make Life Esy.</p>
         <p><a href="#" onClick={(e) => { e.preventDefault(); invoke("open_website").catch(toastError); }}>esyai.co.uk</a></p>
-        <p className="small">Runs on this PC. It uses the internet only to download the speech model you choose (from a fixed address, checked before use) and, unless you turn it off, to check once a day for a newer EsyType. No account.</p>
+        <p className="small">Runs on this PC. It uses the internet only to download the speech model you choose (from a fixed address, checked before use), to check once a day for a newer EsyType (unless you turn it off), and to send a message you write in Help & contact. No account.</p>
         <Updates s={s} save={save} version={status.version} />
         <button className="btn" onClick={openSetup}>Run setup again</button>
         <p className="small">Walks through the first-run steps with your current choices. Nothing is deleted or reset.</p>

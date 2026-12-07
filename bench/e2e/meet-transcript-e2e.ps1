@@ -1,10 +1,12 @@
-# EsyMeet 9.1: a long talk transcribed piece by piece. Windows' voice reads a meeting-style script; the test build takes
+﻿# EsyMeet 9.1: a long talk transcribed piece by piece. Windows' voice reads a meeting-style script; the test build takes
 # it as the PC's sound from a file (ESYTYPE_TEST_MEET_SYSTEM_FILE, real-time pace, nothing plays aloud). Checks the
 # joined "Others" transcript against the script (word error rate), words doubled where pieces join, how soon the first
 # line appears, and that the pieces keep up. The "You" side is the real room: its lines are counted, never printed.
 param(
   [string]$Exe = "D:\AI Projects\Tools\e2e\bin\esytype-e2e.exe",
-  [string]$Work = "D:\AI Projects\Tools\e2e"
+  [string]$Work = "D:\AI Projects\Tools\e2e",
+  [switch]$Long,   # long sentences with only comma pauses, so most pieces are cut mid-talk (the 15 s cut, 7 Dec)
+  [string]$Tag = ''   # names the results file, to compare two builds
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech, UIAutomationClient, UIAutomationTypes
@@ -29,7 +31,16 @@ $script = @(
   'For the record, the people who joined today were Anna, Ben, Carla, David, Emma, Frank, Grace, Henry, Irene, James, Karen, Liam, Maria, Noah, Olivia, Peter, Rachel, Sam, Tina and Victor, and every one of them agreed with the plan, the budget, the dates and the next steps that we discussed this morning.',   # about 18 s with only comma pauses: forces a cut at 15 s and a stitched join
   'Thank you all, and let us meet again at the same time next week.'
 )
-$reference = $script -join ' '
+if ($Long) {
+  $script = @(
+    'When we looked at the numbers for the last quarter, we saw that the new customers came mostly from the online shop, from the partner programme in Manchester, from the trade fair in Birmingham, and from the small advertising campaign that Laura ran on social media in October, which cost far less than we had planned.',
+    'The plan for next year is to open a second office, to hire two more engineers and a designer, to rebuild the booking system so that customers can change their own appointments, and to move all of our invoices, contracts and customer records into one place that the whole team can search.',
+    'Before we decide anything about the second office, I would like each of you to write down what you need, how many desks, which tools, what kind of meeting rooms, and how often you would actually work there, because the rent in the city centre has gone up again this year.',
+    'On the support side, the number of tickets went down by a third after the new help pages went live, the average reply time is now under two hours, and the most common question is still how to reset a password, so we will add a clearer button to the login page next week.',
+    'To finish, I want to thank Daniel for organising the summer party, Fatima for the new training guide, George for fixing the printer at last, and everyone else for a very good year, and I hope you all have a restful holiday with your families and friends.'
+  )
+}
+$reference = $script -join ' ' 
 $lad = Join-Path $Work 'localappdata-transcript'; $data = Join-Path $lad 'EsyAI\EsyType'
 if (Test-Path $lad) { Remove-Item $lad -Recurse -Force }
 New-Item -ItemType Directory -Force $data | Out-Null
@@ -87,7 +98,7 @@ doubled = sum(1 for g in set(hg) if hg.count(g) > max(1, rg.count(g)))  # a 4-wo
 print(f'{d[len(h)] / max(1, len(r)):.4f} {doubled} {len(r)} {len(h)}')
 "@ $reference $hyp
   $wer, $doubled, $rw, $hw = $score -split ' '
-  Check 'The talk is transcribed in pieces, in order' ($others.Count -ge 5) "$($others.Count) pieces over $([math]::Round($talkSecs)) s"
+  Check 'The talk is transcribed in pieces, in order' ($others.Count -ge $(if ($Long) { 8 } else { 5 })) "$($others.Count) pieces over $([math]::Round($talkSecs)) s"
   Check 'Word error rate of the joined transcript at most 5%' ([double]$wer -le 0.05) ("{0:P1} ({1} words heard, {2} in the script)" -f [double]$wer, $hw, $rw)
   Check 'No words doubled where pieces join' ([int]$doubled -eq 0) "$doubled repeated 4-word runs"
   Check 'The first line appears within 20 s of the talk starting' ($first -and $first -le 20) ("{0:N1} s" -f $first)
@@ -102,5 +113,5 @@ print(f'{d[len(h)] / max(1, len(r)):.4f} {doubled} {len(r)} {len(h)}')
   Remove-Item Env:ESYTYPE_TEST_MEET_SYSTEM_FILE -ErrorAction SilentlyContinue
   Remove-Item $lad -Recurse -Force -ErrorAction SilentlyContinue   # the session's audio and the room's lines
 }
-$results | ConvertTo-Json | Set-Content (Join-Path $Work 'meet-transcript-results.json')
+$results | ConvertTo-Json | Set-Content (Join-Path $Work "meet-transcript$Tag-results.json")
 "`n{0} of {1} checks passed" -f @($results | Where-Object Pass).Count, $results.Count

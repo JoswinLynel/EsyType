@@ -22,19 +22,31 @@ function Pill() {
   const [undo, setUndo] = useState(false);
   const started = useRef(0);
   const capsule = useRef<HTMLDivElement>(null);
+  // Hidden: the pill fades out, then (still invisible, before Windows hides the window) takes the listening pill's
+  // shape, so the next dictation's pill appears at its size and fades in (owner, 7 Dec: the pill stuttered appearing).
+  const [gone, setGone] = useState(true);
+  const [entry, setEntry] = useState(0);
+  const shown = useRef(false);
 
   useEffect(() => {
     // Frosted glass only while Windows' Transparency effects are on (as in the main window).
     invoke<boolean>("transparency_effects").then((on) => { document.documentElement.dataset.glass = on ? "on" : "off"; }).catch(() => {});
+    let reset = 0;
+    const fresh = () => { setUndo(false); setLevels(Array(BARS).fill(0)); setSeconds(0); setNote(""); };
     const a = listen<{ state: State; message: string }>("pill", (e) => {
+      clearTimeout(reset);
+      if (e.payload.state === "hidden") {
+        shown.current = false;
+        setGone(true);
+        reset = window.setTimeout(() => { setState("hidden"); setMessage(""); fresh(); }, 140); // after the fade-out
+        return;
+      }
+      if (!shown.current) setEntry((n) => n + 1); // replays the entrance
+      shown.current = true;
+      setGone(false);
       setState(e.payload.state);
       setMessage(e.payload.message);
-      if (e.payload.state === "listening") {
-        setUndo(false);
-        setLevels(Array(BARS).fill(0));
-        setSeconds(0);
-        setNote("");
-      }
+      if (e.payload.state === "listening") fresh();
       if (e.payload.state === "recording") started.current = Date.now();
     });
     const b = listen<number>("level", (e) => setLevels((l) => [...l.slice(1), e.payload]));
@@ -68,19 +80,20 @@ function Pill() {
     const ro = new ResizeObserver(send);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [entry]); // the capsule is a new element after each entrance
 
   const recording = state === "recording" || state === "listening";
-  const handsFree = state === "recording" && message === "hands-free";
+  const bars = recording || state === "hidden"; // listening and recording have one shape; hidden waits in it
+  const handsFree = recording && message === "hands-free";
   const label: Record<State, string> = {
     hidden: "", listening: "Listening…", recording: "", processing: "Transcribing…", inserting: "Typing…", done: message ? `Typed · ${message}` : "Typed", error: message,
     unsure: `Not typed: ${message}`, copied: "Copied. Press Ctrl+V to paste", cleaned: message ? `Typed · ${message}` : "Typed · cleaned", undone: message,
   };
   return (
     <div className="pill-wrap">
-      <div ref={capsule} className={"pill" + (state === "error" || state === "unsure" ? " err" : "")} role="status" aria-live="polite">
-        <span className={"pill-dot " + DOT[state]} aria-hidden="true" />
-        {state === "recording" ? (
+      <div ref={capsule} key={entry} className={"pill" + (state === "error" || state === "unsure" ? " err" : "") + (gone ? " gone" : "")} role="status" aria-live="polite">
+        <span className={"pill-dot " + (DOT[state] || "rec")} aria-hidden="true" />
+        {bars ? (
           <div className="bars" aria-hidden="true">
             {levels.map((l, i) => {
               const centre = 1 - Math.abs(i - BARS / 2) / (BARS / 2);
@@ -90,9 +103,10 @@ function Pill() {
         ) : (
           <div className="label" title={label[state]}>{label[state]}</div>
         )}
+        {state === "listening" && <span className="sr-only">Listening…</span>}
         {handsFree && <span className="pill-mode">Hands-free</span>}
         {note && state === "recording" && <span className="time" style={{ color: "var(--et-amber)" }} title={note} aria-label={note}>Default mic</span>}
-        {state === "recording" && <span className="time">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>}
+        {bars && <span className="time">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>}
         {state === "unsure" && <button className="copy" onClick={() => invoke("pill_copy")}>Copy</button>}
         {state === "cleaned" && (undo
           ? <button className="copy quiet" title="Replace the text with what you said, before Clean tidied it" onClick={() => invoke("pill_use_original")}>Use original</button>

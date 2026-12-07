@@ -115,8 +115,8 @@ function Privacy({ on, days, set }: { on: boolean; days: number; set: (v: boolea
     <>
       <ul className="ticks">
         <li><Icon name="check" size={16} /> <span><b>Stays on this PC:</b> your voice, the text, History, Dictionary, Snippets and notes. Your voice is never saved to disk.</span></li>
-        <li><Icon name="check" size={16} /> <span><b>The only internet use:</b> downloading the speech model you choose, from one fixed address. Each file is checked against its SHA-256 fingerprint before it is used.</span></li>
-        <li><Icon name="check" size={16} /> <span><b>No account, no analytics,</b> nothing you say or write is sent anywhere.</span></li>
+        <li><Icon name="check" size={16} /> <span><b>Internet use:</b> downloading the speech model you choose, from one fixed address (each file is checked against its SHA-256 fingerprint before it is used), and a daily check for a newer EsyType, which you can turn off.</span></li>
+        <li><Icon name="check" size={16} /> <span><b>No account, no analytics.</b> Nothing you say or write is sent anywhere, unless you write to EsyAI from Help & contact.</span></li>
       </ul>
       <section className="panel">
         <label className="row">

@@ -13,7 +13,7 @@ This document fixes the shape of the application. Anything described as a target
 ## 1. Design principles
 
 1. **Dictation works without anything optional.** Speech recognition, formatting rules and text insertion never depend on the language model, the network or a GPU.
-2. **Nothing leaves the device.** The only network requests are model downloads the user chose and update checks the user can turn off.
+2. **Nothing leaves the device.** The only network requests are model downloads the user chose, update checks the user can turn off, and messages the user writes and sends to EsyAI.
 3. **Never type into the wrong place.** Text goes to the control that had focus when recording started, or the user is asked.
 4. **Measured, not assumed.** Model recommendations come from a benchmark run on the user's own machine.
 5. **Small and native.** One Rust core, the system WebView, no bundled browser or runtime.
@@ -454,6 +454,7 @@ Statistics are kept in `daily_stats` so that clearing history does not erase Ins
 |---|---|---|---|
 | Model download | Only when the user selects a model | `huggingface.co` and the storage hosts it redirects to (later an ESYAI mirror) | Not needed after install |
 | Update check (`update.rs`, from 0.9.0) | About a minute after start, then daily | `raw.githubusercontent.com/JoswinLynel/EsyType/main/download/latest.json` (a version number only) | Yes, Settings > About (on by default, owner, 6 Dec 2026) |
+| Contact message (`support.rs`, from 0.10.0) | Only when the user presses Send in Settings > Help & contact | `esyai.co.uk/api/contact` (the EsyAI website's own contact endpoint, which delivers to info@esyai.co.uk): name, email, topic, the message, and the problem report only if the user leaves it ticked when reporting a problem | Nothing is sent without Send |
 | Update download | When the user clicks Download | Done by the user's browser, not by EsyType: the installer's GitHub link, built from the version number | Not needed |
 | WebView2 runtime | Only by the installer, only on PCs that lack it | Microsoft | Offline installer variant bundles it |
 
@@ -464,7 +465,8 @@ This table is reproduced in the app under Settings → Data and Privacy and in `
 ### 12.2 Enforcement
 
 - The web layer has a content security policy that allows only the application's own files. It cannot fetch from the internet.
-- Network code exists in exactly two Rust modules (model downloads and the updater).
+- Network code exists in exactly three Rust modules (model downloads, the updater and the contact form).
+- The problem report (`support.rs`) holds the version, Windows, processor, memory, the speech model, main settings and EsyType's own recent error messages (`problems.log`, last 50, local). Never dictated or meeting text, paths or device names. It is shown before it is copied or sent.
 - The UI can call only the commands listed in the Tauri capability files; each command validates its input.
 - The helper process has no network code.
 - EsyType never downloads or runs an update itself: the user downloads the installer and runs it. The links it opens are built from a fixed address and a version that must be plain numbers, never taken from the version file. The installer and executables are to be Authenticode-signed (certificate to be procured by ESYAI).

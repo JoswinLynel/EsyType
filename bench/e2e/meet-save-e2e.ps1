@@ -20,7 +20,10 @@ $talk = Join-Path $Work 'transcript-talk.f32'
 if (-not (Test-Path $talk)) { throw "run meet-transcript-e2e.ps1 first: it makes $talk" }
 $talkSecs = (Get-Item $talk).Length / 4 / 16000.0
 # the script read in the talk (as in meet-transcript-e2e.ps1)
-$reference = (Get-Content (Join-Path $PSScriptRoot 'meet-transcript-e2e.ps1') | Where-Object { $_ -match "^\s+'.+'[,]?\s*(#.*)?$" } |
+$src = Get-Content (Join-Path $PSScriptRoot 'meet-transcript-e2e.ps1')
+$from = [array]::FindIndex($src, [Predicate[string]] { param($l) $l -match '^\$script = @\(' })
+$to = [array]::FindIndex($src, $from, [Predicate[string]] { param($l) $l -match '^\)' })   # only the normal talk, not -Long's
+$reference = ($src[$from..$to] | Where-Object { $_ -match "^\s+'.+'[,]?\s*(#.*)?$" } |
   ForEach-Object { if ($_ -match "^\s+'(.+)'") { $Matches[1] } }) -join ' '
 
 $lad = Join-Path $Work 'localappdata-save'; $data = Join-Path $lad 'EsyAI\EsyType'; $audio = Join-Path $data 'meeting-audio'

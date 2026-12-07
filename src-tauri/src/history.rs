@@ -122,6 +122,21 @@ const MIGRATIONS: &[&str] = &[
         text        TEXT NOT NULL
     );
     CREATE INDEX meeting_lines_meeting ON meeting_lines(meeting_id, start_ms);",
+    // v12: a search index of meeting lines (7 Dec 2026). Trigrams, so search still finds any part of a word in any
+    // case, as LIKE did, without reading every line. secure-delete: a deleted line leaves nothing behind in the index.
+    "CREATE VIRTUAL TABLE meeting_lines_fts USING fts5(text, content='meeting_lines', content_rowid='id', tokenize='trigram');
+    INSERT INTO meeting_lines_fts(meeting_lines_fts, rank) VALUES ('secure-delete', 1);
+    INSERT INTO meeting_lines_fts(meeting_lines_fts) VALUES ('rebuild');
+    CREATE TRIGGER meeting_lines_fts_add AFTER INSERT ON meeting_lines BEGIN
+        INSERT INTO meeting_lines_fts(rowid, text) VALUES (new.id, new.text);
+    END;
+    CREATE TRIGGER meeting_lines_fts_del AFTER DELETE ON meeting_lines BEGIN
+        INSERT INTO meeting_lines_fts(meeting_lines_fts, rowid, text) VALUES ('delete', old.id, old.text);
+    END;
+    CREATE TRIGGER meeting_lines_fts_upd AFTER UPDATE OF text ON meeting_lines BEGIN
+        INSERT INTO meeting_lines_fts(meeting_lines_fts, rowid, text) VALUES ('delete', old.id, old.text);
+        INSERT INTO meeting_lines_fts(rowid, text) VALUES (new.id, new.text);
+    END;",
 ];
 
 /// Kinds of app for Insights, by the program's file name only (never window titles or what was written). A browser is
@@ -592,20 +607,24 @@ impl History {
     /// EsyMeet history (phase 10): meetings whose title or transcript contains `query` (every meeting when it is empty),
     /// newest first, each with its first matching line.
     pub fn meetings_search(&self, query: &str, limit: i64) -> Result<Vec<MeetingHit>, String> {
-        // shortcut: LIKE scans every line, as History does; switch to FTS5 if meeting search gets slow.
-        let like = format!("%{}%", query.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let q = query.trim();
+        let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        // Lines through the search index (v12): a quoted phrase of trigrams finds the text anywhere, in any case.
+        // The index needs at least 3 characters; a shorter search reads the lines, as before.
+        let line = if q.chars().count() >= 3 { "l.id IN (SELECT rowid FROM meeting_lines_fts WHERE meeting_lines_fts MATCH ?3)" } else { "l.text LIKE ?1 ESCAPE '\\' AND ?3 = ?3" };
+        let phrase = format!("\"{}\"", q.replace('"', "\"\""));
         let mut st = self
             .conn
-            .prepare(
+            .prepare(&format!(
                 "SELECT id, title, app, started_at, ended_at, duration_ms, status,
-                   (SELECT text FROM meeting_lines l WHERE l.meeting_id = m.id AND ?1 <> '%%' AND l.text LIKE ?1 ESCAPE '\\' ORDER BY start_ms LIMIT 1)
+                   (SELECT text FROM meeting_lines l WHERE l.meeting_id = m.id AND ?1 <> '%%' AND {line} ORDER BY start_ms LIMIT 1)
                  FROM meetings m
-                 WHERE ?1 = '%%' OR title LIKE ?1 ESCAPE '\\' OR EXISTS (SELECT 1 FROM meeting_lines l WHERE l.meeting_id = m.id AND l.text LIKE ?1 ESCAPE '\\')
-                 ORDER BY started_at DESC, id DESC LIMIT ?2",
-            )
+                 WHERE ?1 = '%%' OR title LIKE ?1 ESCAPE '\\' OR EXISTS (SELECT 1 FROM meeting_lines l WHERE l.meeting_id = m.id AND {line})
+                 ORDER BY started_at DESC, id DESC LIMIT ?2"
+            ))
             .map_err(err)?;
         let rows = st
-            .query_map(params![like, limit], |r| {
+            .query_map(params![like, limit, phrase], |r| {
                 Ok(MeetingHit {
                     meeting: Meeting { id: r.get(0)?, title: r.get(1)?, app: r.get(2)?, started_at: r.get(3)?, ended_at: r.get(4)?, duration_ms: r.get(5)?, status: r.get(6)? },
                     hit: r.get(7)?,
@@ -885,11 +904,20 @@ mod tests {
         assert_eq!(found("100%"), []);
         assert_eq!(found("").len(), 2, "empty: every meeting");
         assert!(found("ZOOM").iter().any(|(id, hit)| *id == m && hit.is_none()), "title match: {:?}", found("ZOOM"));
+        // through the search index (v12): part of a word, across words, quotes; short searches still work
+        h.meeting_line(m, "others", 10_000, 12_000, "The \"launch\" date moved to Thursday.").unwrap();
+        assert_eq!(found("UNCH\" DATE"), [(m, Some("The \"launch\" date moved to Thursday.".to_string()))]);
+        assert_eq!(found("ursd").len(), 1);
+        assert_eq!(found("ec"), [(m, Some("Second.".to_string()))], "2 letters: read the lines");
+        assert_eq!(found("Thursday Friday"), []);
+        let indexed = || h.conn.query_row("SELECT COUNT(*) FROM meeting_lines_fts WHERE meeting_lines_fts MATCH '\"thursday\"'", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(indexed(), 1);
         // retention never touches an open session; delete takes the transcript with it
         h.conn.execute("UPDATE meetings SET started_at = 0", []).unwrap();
         h.meeting_progress(cut, "recording", 1).unwrap();
         assert_eq!(h.meetings_purge(30).unwrap(), 1);
         assert!(h.meeting_lines(m).unwrap().is_empty() && h.meeting(cut).is_ok());
+        assert_eq!(indexed(), 0, "a deleted meeting's lines leave the search index too");
         h.meeting_delete(cut).unwrap();
         assert!(h.meetings_recent(10).unwrap().is_empty());
         h.meeting_line(h.meeting_start("Again", None).unwrap(), "you", 0, 1, "x").unwrap();

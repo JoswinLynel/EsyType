@@ -54,6 +54,7 @@ function Sidebar({ page, setPage, status, engine, openSettings }: { page: Page; 
         <span className="side-eyebrow side-label">Your words</span>
         {PAGES.filter((p) => p.words).map(item)}
         <span className="side-gap" />
+        <button onClick={() => openSettings("help")}><Icon name="help" size={16} /><span className="side-label">Help & contact</span></button>
         <button onClick={() => openSettings()}><Icon name="settings" size={16} /><span className="side-label">Settings</span></button>
       </nav>
       <button className="side-status" onClick={() => openSettings("models")} title="Speech engine">

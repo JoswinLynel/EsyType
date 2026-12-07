@@ -13,6 +13,18 @@ const MIN_SPEECH: usize = RATE;
 const MAX_PIECE: usize = RATE * 15;
 const OVERLAP: usize = RATE;
 const PRE_ROLL: usize = RATE * 300 / 1000;
+/// A long talk is cut in its last SEARCH, at the quietest QUIET_WIN (looked for every STEP).
+const SEARCH: usize = RATE * 5;
+const QUIET_WIN: usize = RATE * 150 / 1000;
+const STEP: usize = RATE * 10 / 1000;
+
+/// How a piece ends: at a pause (talk over), in a gap between words, or in the middle of talk (next piece overlaps).
+#[derive(PartialEq, Clone, Copy)]
+enum Cut {
+    Pause,
+    Gap,
+    Talking,
+}
 
 /// A piece to transcribe: its first sample's position on the timeline, and the samples.
 #[derive(Debug, PartialEq)]
@@ -67,7 +79,7 @@ impl Segmenter {
     pub fn finish(&mut self) -> Option<Piece> {
         let tail = std::mem::take(&mut self.frame);
         self.buf.extend_from_slice(&tail);
-        (self.in_speech && self.speech > 0).then(|| self.take(self.buf.len(), false))
+        (self.in_speech && self.speech > 0).then(|| self.take(self.buf.len(), Cut::Pause))
     }
 
     fn on_frame(&mut self, f: &[f32], out: &mut Vec<Piece>) {
@@ -99,7 +111,7 @@ impl Segmenter {
         if self.quiet >= PAUSE {
             if self.speech >= MIN_SPEECH {
                 let keep = self.buf.len() - self.quiet + PRE_ROLL.min(self.quiet); // end 300 ms into the pause
-                out.push(self.take(keep, false));
+                out.push(self.take(keep, Cut::Pause));
             } else {
                 // a cough or a click: not a piece; keep only the pre-roll
                 let drop = self.buf.len().saturating_sub(PRE_ROLL);
@@ -111,21 +123,45 @@ impl Segmenter {
                 self.continues = false;
             }
         } else if self.buf.len() >= MAX_PIECE {
-            out.push(self.take(MAX_PIECE, true));
+            // Cut at the quietest moment of the last few seconds rather than at exactly 15 s: a word cut in half made
+            // Whisper invent words there. A real gap between words needs no overlap.
+            let (at, gap) = self.quiet_cut();
+            out.push(self.take(at, if gap { Cut::Gap } else { Cut::Talking }));
         }
     }
 
-    /// Ends a piece after `len` samples. `talking`: cut mid-speech, so the next piece starts OVERLAP earlier.
-    fn take(&mut self, len: usize, talking: bool) -> Piece {
+    /// Where to cut a piece that reached MAX_PIECE: the middle of its quietest QUIET_WIN in the last SEARCH, and
+    /// whether that is a gap between words (as quiet as a pause) rather than the softest part of a word.
+    fn quiet_cut(&self) -> (usize, bool) {
+        let mut best = (MAX_PIECE, f32::MAX);
+        let mut i = MAX_PIECE - SEARCH;
+        while i + QUIET_WIN <= MAX_PIECE {
+            let e = self.buf[i..i + QUIET_WIN].iter().map(|v| v * v).sum::<f32>() / QUIET_WIN as f32;
+            if e < best.1 {
+                best = (i + QUIET_WIN / 2, e);
+            }
+            i += STEP;
+        }
+        (best.0, best.1.sqrt() <= (self.floor * 3.0).max(0.004))
+    }
+
+    /// Ends a piece after `len` samples, and says how the next one starts.
+    fn take(&mut self, len: usize, cut: Cut) -> Piece {
         let len = len.min(self.buf.len());
         let pcm: Vec<f32> = self.buf[..len].to_vec();
         let piece = Piece { start: self.start, pcm, continues: self.continues };
-        if talking {
+        if cut == Cut::Talking {
             let from = len - OVERLAP;
             self.buf.drain(..from);
             self.start += from as u64;
             self.speech = OVERLAP;
             self.continues = true;
+        } else if cut == Cut::Gap {
+            // still talking: the rest is the next piece's start, nothing repeated
+            self.buf.drain(..len);
+            self.start += len as u64;
+            self.speech = self.buf.len().max(MIN_SPEECH); // part of a long talk: never dropped as a click
+            self.continues = false;
         } else {
             self.buf.drain(..len);
             self.start += len as u64;
@@ -181,10 +217,31 @@ mod tests {
         let starts: Vec<f32> = pieces.iter().map(|p| p.start as f32 / RATE as f32).collect();
         assert_eq!(pieces.len(), 3, "{secs:?} at {starts:?}");
         assert!((starts[0] - 0.7).abs() < 0.1 && (secs[0] - 3.6).abs() < 0.15, "first piece: 0.3 s before the speech to 0.3 s after: {secs:?} at {starts:?}");
-        assert!((secs[1] - 15.0).abs() < 0.01 && !pieces[1].continues, "long talk cut at 15 s");
-        assert!(pieces[2].continues && (starts[2] - (starts[1] + 14.0)).abs() < 0.01, "the next piece overlaps by 1 s: {starts:?}");
+        // a steady tone has no quiet moment: cut in the last 5 s, and the next piece overlaps by 1 s
+        assert!(secs[1] >= 10.0 && secs[1] <= 15.0 && !pieces[1].continues, "long talk cut by 15 s: {secs:?}");
+        assert!(pieces[2].continues && (starts[2] - (starts[1] + secs[1] - 1.0)).abs() < 0.01, "the next piece overlaps by 1 s: {starts:?}");
         // every sample of the long talk is in a piece
         assert!(starts[2] + secs[2] >= 26.2 - 0.05, "{starts:?} {secs:?}"); // the talk ends at 26.2 s
+    }
+
+    #[test]
+    fn long_talk_cut_between_words() {
+        // 20 s of talk with a 0.2 s gap between words at 13 s (shorter than a pause): cut in the gap, no overlap
+        let mut s = Segmenter::default();
+        let mut audio = tone(13.0, 0.2);
+        audio.extend(vec![0.0; RATE / 5]);
+        audio.extend(tone(7.0, 0.2));
+        audio.extend(vec![0.0; RATE]);
+        let mut pieces = Vec::new();
+        for (i, c) in audio.chunks(160).enumerate() {
+            pieces.extend(s.push((i * 160) as u64, c));
+        }
+        pieces.extend(s.finish());
+        let ends: Vec<f32> = pieces.iter().map(|p| (p.start as usize + p.pcm.len()) as f32 / RATE as f32).collect();
+        assert_eq!(pieces.len(), 2, "{ends:?}");
+        assert!((ends[0] - 13.1).abs() < 0.03, "cut in the middle of the gap: {ends:?}");
+        assert!(!pieces[1].continues && pieces[1].start as usize == pieces[0].pcm.len(), "no overlap, nothing lost");
+        assert!(ends[1] >= 20.2 - 0.05, "the rest of the talk is kept: {ends:?}");
     }
 
     #[test]
