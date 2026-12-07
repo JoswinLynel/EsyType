@@ -1,7 +1,8 @@
 # Help & contact (owner, 7 Dec 2026). The test build sends the contact form to a local stand-in for the EsyAI website
 # (ESYTYPE_TEST_CONTACT_URL, contact-server.py), never to the real one. Checks the sidebar entry, the problem report
 # (copied: version, recent problems, no paths or user name), sending a problem with the report and a question without
-# it, and the website failing or being unreachable (the message is kept). The clipboard is put back afterwards.
+# it, and the website failing or being unreachable (the message is kept). Then a test crash (ESYTYPE_TEST_PANIC) must
+# leave one line in the problem log, without paths. The clipboard is put back afterwards.
 param(
   [string]$Exe = "D:\AI Projects\Tools\e2e\bin\esytype-e2e.exe",
   [string]$Work = "D:\AI Projects\Tools\e2e"
@@ -81,12 +82,21 @@ try {
   Stop-Process -Id $server.Id -Force; $server = $null; Start-Sleep 1
   Invoke-El (Find-El $root 'Send' $CT::Button)
   Check 'No connection: says so, keeps the message' ((Status "Couldn't send: no connection") -and (Value (Find-El $root 'Message*' $CT::Edit -Like)) -eq 'Second question.') ''
+
+  # 6. A crash is written to the problem log (ESYTYPE_TEST_PANIC: a thread panics 3 s after start), without paths
+  Stop-Process -Id $app.Id -Force; Start-Sleep 2
+  $env:ESYTYPE_TEST_PANIC = '1'
+  $app = Start-Process $Exe -PassThru -RedirectStandardError (Join-Path $Work 'contact-trace-2.txt'); Start-Sleep 9
+  Remove-Item Env:ESYTYPE_TEST_PANIC
+  $crash = @(Get-Content (Join-Path $data 'problems.log') | Where-Object { $_ -match 'stopped unexpectedly' })
+  Check 'A crash is written to the problem log' ($crash.Count -eq 1 -and $crash[0] -match 'test crash \(ESYTYPE_TEST_PANIC\)') "$($crash.Count) line(s)"
+  Check '... without a path or the user name' ($crash.Count -eq 1 -and $crash[0] -notmatch 'Users\\' -and $crash[0] -notmatch [regex]::Escape($env:USERNAME)) ''
 } catch {
   "STOPPED: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"
 } finally {
   if ($app) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
   if ($server) { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
-  Remove-Item Env:ESYTYPE_TEST_CONTACT_URL -ErrorAction SilentlyContinue
+  Remove-Item Env:ESYTYPE_TEST_CONTACT_URL, Env:ESYTYPE_TEST_PANIC -ErrorAction SilentlyContinue
   if ($clip) { Set-Clipboard -Value $clip }
   Start-Sleep 1
   Remove-Item $lad, $srv -Recurse -Force -ErrorAction SilentlyContinue

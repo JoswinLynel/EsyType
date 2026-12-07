@@ -17,8 +17,60 @@ fn log_path() -> std::path::PathBuf {
     crate::settings::data_dir().join("problems.log")
 }
 
-/// Adds a line to the problem log (local time, one line, at most 300 characters); keeps the last KEEP lines.
+/// Adds a line to the problem log (local time, one line, at most 300 characters); keeps the last KEEP lines. Error
+/// texts can name a folder or an audio device (a meeting that could not start names it): both are taken out, because
+/// the log goes into the problem report.
 pub fn note(msg: &str) {
+    let msg = msg.to_string();
+    std::thread::spawn(move || {
+        // listing the devices takes a moment: never on the caller's thread (the pill calls this)
+        use cpal::traits::HostTrait;
+        let devices: Vec<String> = cpal::default_host().devices().map(|ds| ds.map(|d| crate::audio::device_name(&d)).collect()).unwrap_or_default();
+        write(&private(&msg, &devices));
+    });
+}
+
+/// A crash: as `note`, without asking Windows for the audio devices from inside a panic.
+pub fn note_crash(msg: &str) {
+    write(&private(msg, &[]));
+}
+
+/// `msg` without the user's folders (as "<folder>") or these device names (as "<device>").
+fn private(msg: &str, devices: &[String]) -> String {
+    let mut known: Vec<(String, &str)> = devices.iter().filter(|d| d.len() >= 3).map(|d| (d.clone(), "<device>")).collect();
+    let folders = [Some(crate::settings::data_dir()), Some(crate::models::dir()), std::env::var_os("LOCALAPPDATA").map(Into::into),
+        std::env::var_os("USERPROFILE").map(Into::into), std::env::current_exe().ok().and_then(|e| e.parent().map(Into::into))];
+    for f in folders.into_iter().flatten() {
+        let f: std::path::PathBuf = f;
+        let f = f.to_string_lossy().trim_end_matches(['\\', '/']).to_string();
+        if f.len() >= 3 {
+            known.push((f.replace('\\', "/"), "<folder>"));
+            known.push((f, "<folder>"));
+        }
+    }
+    known.sort_by_key(|k| std::cmp::Reverse(k.0.len())); // the deepest folder first
+    let mut m = msg.to_string();
+    for (k, with) in &known {
+        m = replace_ignoring_case(&m, k, with);
+    }
+    m
+}
+
+fn replace_ignoring_case(s: &str, what: &str, with: &str) -> String {
+    let (low, w) = (s.to_lowercase(), what.to_lowercase());
+    if low.len() != s.len() {
+        return s.replace(what, with); // lower-casing changed the length: only the exact form
+    }
+    let (mut out, mut at) = (String::new(), 0);
+    while let Some(i) = low[at..].find(&w).map(|i| i + at) {
+        out.push_str(&s[at..i]);
+        out.push_str(with);
+        at = i + w.len();
+    }
+    out + &s[at..]
+}
+
+fn write(msg: &str) {
     let _g = LOG.lock();
     let line: String = msg.chars().map(|c| if c.is_control() { ' ' } else { c }).take(300).collect();
     let path = log_path();
@@ -129,6 +181,14 @@ pub fn send(url: &str, msg: &serde_json::Value) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn problem_log_is_private() {
+        let home = std::env::var("USERPROFILE").unwrap();
+        let m = private(&format!("Microphone (USB Headset): open stream: failed at {home}\\Music\\x.bin and {}/y", home.to_uppercase().replace('\\', "/")), &["Microphone (USB Headset)".into(), "ab".into()]);
+        assert_eq!(m, "<device>: open stream: failed at <folder>\\Music\\x.bin and <folder>/y");
+        assert_eq!(private("No speech heard.", &[]), "No speech heard.");
+    }
 
     #[test]
     fn contact_message() {

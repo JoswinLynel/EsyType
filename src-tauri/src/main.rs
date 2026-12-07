@@ -790,7 +790,7 @@ impl Pruner {
 fn queue_piece(app: &AppHandle, meeting: i64, side: usize, offset_ms: u64, p: meet_segment::Piece, then: impl FnOnce() + Send + 'static) {
     let start_ms = offset_ms + p.start * 1000 / meet_segment::RATE as u64;
     let end_ms = start_ms + p.pcm.len() as u64 * 1000 / meet_segment::RATE as u64;
-    let (continues, a) = (p.continues, app.clone());
+    let (continues, after_gap, before_gap, a) = (p.continues, p.after_gap, p.before_gap, app.clone());
     app.state::<Shared>().engine.meeting(p.pcm, &meeting_language(app), Box::new(move |r| {
         match r {
             Ok(text) if !text.is_empty() => {
@@ -798,8 +798,10 @@ fn queue_piece(app: &AppHandle, meeting: i64, side: usize, offset_ms: u64, p: me
                     let prev = h.meeting_lines(meeting)?.into_iter().rev().find(|l| l.source == SIDES[side]).map(|l| l.text);
                     let text = match (continues, prev) {
                         (true, Some(p)) => meet_segment::stitch(&p, &text),
+                        (false, Some(p)) if after_gap => meet_segment::after_gap(&p, &text),
                         _ => text,
                     };
+                    let text = if before_gap { meet_segment::before_gap(&text) } else { text };
                     if text.is_empty() { Ok(()) } else { h.meeting_line(meeting, SIDES[side], start_ms as i64, end_ms as i64, &text) }
                 });
                 if let Err(e) = saved {
@@ -2848,7 +2850,7 @@ fn main() {
     // A crash leaves a line in the problem log (the default message still goes to the console).
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        support::note(&format!("EsyType stopped unexpectedly: {info}"));
+        support::note_crash(&format!("EsyType stopped unexpectedly: {info}"));
         default_hook(info);
     }));
     let (mut settings, settings_problem) = settings::load();
@@ -2930,6 +2932,14 @@ fn main() {
             watch_meetings(app.handle());
             finish_leftovers(app.handle());
             watch_updates(app.handle());
+            // Test builds only: a crash a few seconds after start, to check it is written to the problem log.
+            #[cfg(feature = "e2e")]
+            if std::env::var_os("ESYTYPE_TEST_PANIC").is_some() {
+                std::thread::spawn(|| {
+                    std::thread::sleep(Duration::from_secs(3));
+                    panic!("test crash (ESYTYPE_TEST_PANIC)");
+                });
+            }
             // Test builds only: a meeting session from the start (with ESYTYPE_TEST_MEET_SYSTEM_FILE: a known talk), for
             // timing dictation while a meeting is transcribed.
             #[cfg(feature = "e2e")]

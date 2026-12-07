@@ -15,7 +15,8 @@ All notable changes to EsyType are recorded here. Dates are ISO 8601.
 - **Help & contact** (sidebar, and in Settings):
   - Write to EsyAI to report a problem, ask a question or suggest an idea. Sent only when you press Send, through the EsyAI website, to info@esyai.co.uk.
   - When reporting a problem you can include a **problem report**: version, Windows, processor, memory, speech model, main settings and EsyType's recent error messages. Never dictations, meetings, paths or device names. You see it before it is sent. "Copy problem report" copies it.
-- EsyType keeps a short local log of its own error messages (`problems.log`, last 50) for the problem report.
+- EsyType keeps a short local log of its own error messages (`problems.log`, last 50) for the problem report. Folder paths and audio device names are taken out of each line before it is written. A crash is written to it as well.
+- After a cut in a long meeting talk, the next line no longer starts with a capital on a joining word ("and from the small…", not "And from the small…").
 
 ## 0.9.0 (2026-12-06)
 

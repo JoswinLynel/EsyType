@@ -33,6 +33,10 @@ pub struct Piece {
     pub pcm: Vec<f32>,
     /// It continues the previous piece (cut while talking): its first words may repeat the previous piece's last.
     pub continues: bool,
+    /// It starts at a short gap in a long talk: it is the middle of a sentence, not the start of one.
+    pub after_gap: bool,
+    /// It ends at a short gap in a long talk: the sentence goes on in the next piece.
+    pub before_gap: bool,
 }
 
 pub struct Segmenter {
@@ -44,12 +48,13 @@ pub struct Segmenter {
     quiet: usize,
     floor: f32,
     continues: bool,
+    after_gap: bool,
     frame: Vec<f32>,
 }
 
 impl Default for Segmenter {
     fn default() -> Self {
-        Segmenter { buf: Vec::new(), start: 0, in_speech: false, speech: 0, quiet: 0, floor: 0.001, continues: false, frame: Vec::new() }
+        Segmenter { buf: Vec::new(), start: 0, in_speech: false, speech: 0, quiet: 0, floor: 0.001, continues: false, after_gap: false, frame: Vec::new() }
     }
 }
 
@@ -149,7 +154,8 @@ impl Segmenter {
     fn take(&mut self, len: usize, cut: Cut) -> Piece {
         let len = len.min(self.buf.len());
         let pcm: Vec<f32> = self.buf[..len].to_vec();
-        let piece = Piece { start: self.start, pcm, continues: self.continues };
+        let piece = Piece { start: self.start, pcm, continues: self.continues, after_gap: self.after_gap, before_gap: cut == Cut::Gap };
+        self.after_gap = cut == Cut::Gap;
         if cut == Cut::Talking {
             let from = len - OVERLAP;
             self.buf.drain(..from);
@@ -188,6 +194,32 @@ pub fn stitch(prev: &str, next: &str) -> String {
     let n: Vec<String> = words.iter().map(|w| key(w)).collect();
     let best = (1..=8.min(p.len()).min(n.len())).rev().find(|&k| p[p.len() - k..] == n[..k]).unwrap_or(0);
     words[best..].join(" ")
+}
+
+/// The text of a piece that ends at a gap in a long talk (`Piece::before_gap`): Whisper ends it with a full stop as if
+/// the sentence ended there; it goes on in the next piece, so the full stop becomes a comma.
+pub fn before_gap(text: &str) -> String {
+    match text.trim_end().strip_suffix('.') {
+        Some(t) if !t.ends_with('.') => format!("{t},"), // never an ellipsis
+        _ => text.to_string(),
+    }
+}
+
+/// The text of a piece that starts at a gap in a long talk (`Piece::after_gap`): Whisper capitalises its first word as
+/// if a sentence started there. Lower-cases it when it is a common joining word and `prev` (the side's last line) did
+/// not end a sentence.
+// shortcut: only common words are lower-cased, so a name after a cut keeps its capital; extend the list if others show up
+pub fn after_gap(prev: &str, next: &str) -> String {
+    const WORDS: &[&str] = &["and", "but", "so", "or", "because", "then", "the", "a", "an", "which", "that", "who", "we", "it",
+        "they", "you", "he", "she", "to", "of", "in", "on", "at", "with", "for", "if", "when", "while", "as", "is", "are", "was"];
+    let first = next.split_whitespace().next().unwrap_or("");
+    let word: String = first.chars().take_while(|c| c.is_alphabetic()).collect();
+    let ended = prev.trim_end().ends_with(['.', '?', '!']);
+    if ended || word.len() < 1 || !word.starts_with(char::is_uppercase) || !WORDS.contains(&word.to_lowercase().as_str()) {
+        return next.to_string();
+    }
+    let mut c = next.chars();
+    c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -241,6 +273,7 @@ mod tests {
         assert_eq!(pieces.len(), 2, "{ends:?}");
         assert!((ends[0] - 13.1).abs() < 0.03, "cut in the middle of the gap: {ends:?}");
         assert!(!pieces[1].continues && pieces[1].start as usize == pieces[0].pcm.len(), "no overlap, nothing lost");
+        assert!(pieces[1].after_gap && !pieces[0].after_gap && pieces[0].before_gap && !pieces[1].before_gap, "the pieces either side of the gap are marked mid-sentence");
         assert!(ends[1] >= 20.2 - 0.05, "the rest of the talk is kept: {ends:?}");
     }
 
@@ -257,5 +290,18 @@ mod tests {
         assert_eq!(stitch("the figures are ready and the launch", "and the launch meeting moves"), "meeting moves");
         assert_eq!(stitch("nothing in common", "Completely different."), "Completely different.");
         assert_eq!(stitch("", "Hello."), "Hello.");
+    }
+
+    #[test]
+    fn after_gap_text() {
+        assert_eq!(after_gap("the rent in the city,", "And from the small flat"), "and from the small flat");
+        assert_eq!(after_gap("we moved in March", "The landlord said yes"), "the landlord said yes");
+        assert_eq!(after_gap("That was the end.", "And then we left"), "And then we left"); // a sentence did end
+        assert_eq!(after_gap("we spoke to", "London office staff"), "London office staff"); // a name keeps its capital
+        assert_eq!(after_gap("and then", "I said no"), "I said no");
+        assert_eq!(after_gap("", ""), "");
+        assert_eq!(before_gap("from the trade fair in Birmingham."), "from the trade fair in Birmingham,");
+        assert_eq!(before_gap("is that right?"), "is that right?");
+        assert_eq!(before_gap("and then..."), "and then...");
     }
 }

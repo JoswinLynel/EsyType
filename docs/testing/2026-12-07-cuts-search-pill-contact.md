@@ -76,7 +76,6 @@
 
 - **The real website:** one test message, with the owner's approval (7 Dec), was sent to esyai.co.uk/api/contact in exactly the app's format (topic "Ask a question", no problem report, EsyAI's own address as the reply address). The website answered HTTP 200, "Emails sent successfully", so it accepts messages that do not come from its own page. Still to confirm by the owner: that it arrived at info@esyai.co.uk.
 - **The pill by eye:** the probe measures the window, not how it looks. The owner should look at it.
-- **Crash logging:** the panic hook is not triggered by a test.
 - **A real meeting's long talk:** measured on Windows' voice only.
 
 ## 4. Full regression
@@ -93,3 +92,20 @@ All 32 suites on the final test build (7 Dec, one at a time, each typing only in
 - **Data and settings:** data 27/27 (backup, restore and Delete all with database v12), settings recovery 10/10.
 - **Lists and dictation:** History UI 37/37, Dictionary 18/18, Snippets 14/14, Style 12/12, Clean 10/10, Try it 2/2, History 19/19, slow paste 21/21, Undo 13/13.
 - **Word and Chrome:** insertion 18/18, spacing 14/14, Undo in apps 8/8.
+
+## 5. Follow-up the same day (owner: "keep the contact feature aside and do the rest")
+
+- **Capital letter after a cut:**
+  - A piece that starts at a gap inside a long talk is now marked (`Piece::after_gap`).
+  - If the side's last line did not end a sentence, a capitalised common joining word at its start ("And", "The", "So", "We" and so on) is lower-cased.
+  - Names keep their capital: only words on the list are changed.
+  - The first try did nothing on the real talk: Whisper ends every piece with a full stop, so the earlier line always "ended a sentence". The piece that ends at the gap (`Piece::before_gap`) now has that full stop turned into a comma; question marks and "..." are kept.
+  - **Long talk rerun** (`-Long`): 5 of 5, 0.8% word errors, 0 doubled. All four cuts now read on, for example "…from the trade fair in Birmingham," then "and from the small advertising campaign…". Before: "Birmingham." then "And from…".
+- **The problem log is private:**
+  - Before, a meeting that could not start wrote the capture error to the log, and that error names the audio device. A path in an error would also have reached the log, and so the problem report.
+  - Now each line has the user's folders replaced by `<folder>` (the data, model, LocalAppData, user and program folders, in any case and with either slash) and the names of the PC's audio devices replaced by `<device>`.
+  - The device list is read on a background thread, so the pill never waits for it.
+  - A crash skips the device list and still removes folders.
+- **Crash logging tested:** a test-build-only switch (`ESYTYPE_TEST_PANIC`) makes a thread panic 3 s after start. The contact suite then checks for exactly one crash line in the problem log, without a path or the user name. Contact suite: 13 of 13.
+- **Unit:** 87 of 87 (new: the problem log removes folders, in any case and with either slash, and device names; the full stop and capital either side of a gap cut).
+- **Regression on the final test build:** meeting-session 21/21, long talk 5/5, echo 8/8, meeting history 16/16, meeting finished 16/16, contact 13/13. The meeting suite and saving-and-recovery suite each stopped once at a page lookup (the page was not ready in time; no check failed). They passed on the rerun: meeting 19/19, saving and recovery 14/14.
