@@ -74,7 +74,7 @@
 
 ## 3. Not tested yet
 
-- **The real website:** nothing was sent to esyai.co.uk. One real test message, with the owner's approval, will show whether it arrives at info@esyai.co.uk and whether the website accepts messages from EsyType (it may check where a message comes from).
+- **The real website:** one test message, with the owner's approval (7 Dec), was sent to esyai.co.uk/api/contact in exactly the app's format (topic "Ask a question", no problem report, EsyAI's own address as the reply address). The website answered HTTP 200, "Emails sent successfully", so it accepts messages that do not come from its own page. Still to confirm by the owner: that it arrived at info@esyai.co.uk.
 - **The pill by eye:** the probe measures the window, not how it looks. The owner should look at it.
 - **Crash logging:** the panic hook is not triggered by a test.
 - **A real meeting's long talk:** measured on Windows' voice only.
