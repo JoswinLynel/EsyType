@@ -2,7 +2,13 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
-## Unreleased
+## 0.10.0 (2026-12-07)
+
+Long meetings get fewer invented words and read on across cuts, meeting search uses an index, the pill appears smoothly, and you can write to EsyAI from Help & contact.
+
+- **Installed on the owner's PC** over 0.9.0 after a checked backup (`D:\EsyAI\EsyType\backups\before-0.10.0 2026-12-07 2252`, identical to the data folder, integrity ok). The database went from v11 to v12 (integrity ok, 38 dictations and 2 meetings kept, the search index built from the existing meeting lines). Settings are byte-for-byte unchanged and start with Windows is kept. The release program needs no Visual C++ runtime DLL and is built for AVX2.
+- **Download:** `download/EsyType_0.10.0_x64-setup.exe`, SHA-256 `e078d9d08d132ed3d3bad677fc22c0adf0015ea46b3d08d276d74030172cbb9a`. `download/latest.json` now says 0.10.0, so installed 0.9.0 copies will offer it.
+- **Not yet checked:** that the contact form's test message arrived at info@esyai.co.uk (the website accepted it), and the pill by eye.
 
 ### 2026-12-07: Fewer invented words, faster meeting search, a smooth pill, Help & contact
 

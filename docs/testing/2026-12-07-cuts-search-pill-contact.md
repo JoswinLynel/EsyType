@@ -1,6 +1,6 @@
 # Meeting cuts, meeting search, a smooth pill, and Help & contact. Test record
 
-**Date:** 7 December 2026 · **Owner request:** "build all three" (fewer invented words, problem report, faster meeting search), a contact form that reaches info@esyai.co.uk, and a smooth pill · **Build:** e2e test build only, not released · **Nothing downloaded; no dependency added; database v12 (a search index)**
+**Date:** 7 December 2026 · **Owner request:** "build all three" (fewer invented words, problem report, faster meeting search), a contact form that reaches info@esyai.co.uk, and a smooth pill · **Build:** e2e test build · **Released in 0.10.0** (7 Dec, installed over 0.9.0 on the owner's PC) · **Nothing downloaded; no dependency added; database v12 (a search index)**
 
 ## 1. What was built
 
