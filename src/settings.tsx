@@ -395,7 +395,7 @@ export type Section = (typeof SECTIONS)[number][0];
 /** Settings > Meetings (EsyMeet plan 8.2): whether EsyType offers to transcribe when a meeting starts, and for which apps. */
 /** The pill's and the meeting prompt's glass (Settings > General > Appearance): a slider with the recommended value
  *  marked, and a preview of both over a sample page that changes as the slider moves. Saved a moment after it stops. */
-const GLASS = { min: 50, max: 100, recommended: 94 };
+const GLASS = { min: 50, max: 100, recommended: 75 };
 function GlassSlider({ s, save }: { s: Settings; save: (p: Partial<Settings>) => unknown }) {
   const [v, setV] = useState(s.glass_opacity);
   useEffect(() => setV(s.glass_opacity), [s.glass_opacity]);
@@ -434,7 +434,7 @@ function GlassSlider({ s, save }: { s: Settings; save: (p: Partial<Settings>) =>
       <div className="row" style={{ gap: 12, alignItems: "center" }}>
         <span className="small" style={{ flex: 1 }}>
           {!glassOn ? "Windows' Transparency effects are off, so the pill and the prompt are solid. Turn them on in Windows Settings, Personalisation, Colours."
-            : v < 80 ? "Below 80% the text can be hard to read over light pages."
+            : v < GLASS.recommended ? `Below ${GLASS.recommended}% the text can be hard to read over light pages.`
             : "Lower lets more of what is behind show through; 100% is solid."}
         </span>
         {v !== GLASS.recommended && <button className="btn sm" onClick={() => setV(GLASS.recommended)}>Use recommended ({GLASS.recommended}%)</button>}

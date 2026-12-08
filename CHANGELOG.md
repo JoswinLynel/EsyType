@@ -2,6 +2,10 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## Unreleased
+
+- **Pill and prompt glass: 75% is now recommended** (owner, 7 Dec 2026, after seeing it on screen; was 94%). New installs start at 75%. The slider's "Recommended" mark and "Use recommended" button use 75%, and the readability note appears below 75%. A saved choice is kept.
+
 ## 0.10.0 (2026-12-07)
 
 Long meetings get fewer invented words and read on across cuts, meeting search uses an index, the pill appears smoothly, and you can write to EsyAI from Help & contact.

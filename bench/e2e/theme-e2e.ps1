@@ -1,4 +1,4 @@
-# Milestone 6.1 (themes and glass) in the test build's own window and own profile, read through WebView2's debugging
+﻿# Milestone 6.1 (themes and glass) in the test build's own window and own profile, read through WebView2's debugging
 # port (this test process only). Nothing is typed into any window; pages and the Theme setting are driven in the page.
 #  - default "system" follows Windows' app mode; Light, Dark and back to Follow Windows; saved, kept after a restart
 #  - the title bar follows the theme (DWM immersive dark mode); the pill stays dark whatever the window's theme
@@ -37,8 +37,14 @@ function Connect($t) {
 function Launch {
   $script:app = Start-Process $Exe -PassThru -RedirectStandardError $trace; Start-Sleep 9
   $script:root = Get-AppWindow $app.Id 'EsyType'; $script:h = [IntPtr]$root.Current.NativeWindowHandle
-  $all = @((Invoke-RestMethod "http://127.0.0.1:$Port/json") | Where-Object type -eq 'page')
-  $script:ws = Connect ($all | Where-Object { $_.url -notmatch 'pill|prompt' } | Select-Object -First 1)
+  # a busy PC can take longer than 9 s to load both pages (main window and pill): wait for them, up to 40 s
+  for ($i = 0; $i -lt 30; $i++) {
+    $all = @((Invoke-RestMethod "http://127.0.0.1:$Port/json" -ErrorAction SilentlyContinue) | Where-Object type -eq 'page')
+    if (@($all | Where-Object { $_.url -match 'pill' }).Count -and @($all | Where-Object { $_.url -match '^(http|tauri)' -and $_.url -notmatch 'pill|prompt' }).Count) { break }
+    Start-Sleep 1
+  }
+  Start-Sleep 2   # the page's first render
+  $script:ws = Connect ($all | Where-Object { $_.url -match '^(http|tauri)' -and $_.url -notmatch 'pill|prompt' } | Select-Object -First 1)   # not a page still on about:blank
   $script:pillWs = Connect ($all | Where-Object { $_.url -match 'pill' } | Select-Object -First 1)
 }
 function Stop-App { if ($app) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2 } }

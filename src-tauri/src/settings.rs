@@ -123,8 +123,8 @@ fn starter_rules() -> Vec<StyleRule> {
 /// cost ~40% speed, 0.8 points of accuracy on ordinary speech and sometimes inserted a dictionary word wrongly.
 pub const DICTIONARY_HINT_DEFAULT: bool = false;
 
-/// The pill's glass (owner, 2 Dec): 94% is what 0.5.1 shipped and keeps white text readable over any page.
-pub const GLASS_DEFAULT: u32 = 94;
+/// The pill's glass: 94% from 0.5.1; the owner chose 75% as recommended on 7 Dec 2026 after seeing it on screen.
+pub const GLASS_DEFAULT: u32 = 75;
 pub const GLASS_MIN: u32 = 50;
 
 impl Settings {
