@@ -2,8 +2,12 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
-## Unreleased
+## 0.10.1 (2026-12-09)
 
+75% is now the recommended glass for the pill and the meeting prompt.
+
+- **Installed on the owner's PC** over 0.10.0 after a checked backup (`D:\EsyAI\EsyType\backups\before-0.10.1 2026-12-09 0111`, identical to the data folder). Database v12 intact (integrity ok, 41 dictations and 2 meetings kept), settings byte-for-byte unchanged (glass stays at 75%), start with Windows kept. No Visual C++ runtime DLL; built for AVX2.
+- **Download:** `download/EsyType_0.10.1_x64-setup.exe`, SHA-256 `334a7c8ba54d9fb345d9464c757135279f311c6042af844db135b36e88109579`. `download/latest.json` says 0.10.1. Also the GitHub release [v0.10.1](https://github.com/JoswinLynel/EsyType/releases/tag/v0.10.1).
 - **Pill and prompt glass: 75% is now recommended** (owner, 7 Dec 2026, after seeing it on screen; was 94%). New installs start at 75%. The slider's "Recommended" mark and "Use recommended" button use 75%, and the readability note appears below 75%. A saved choice is kept.
 
 ## 0.10.0 (2026-12-07)
