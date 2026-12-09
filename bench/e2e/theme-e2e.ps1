@@ -143,7 +143,7 @@ try {
   Check 'Starting does not rewrite the settings file' ((Get-Content $settingsFile -Raw) -eq $before -and -not (Saved)) ''
 
   SetTheme 'light'
-  Check 'Light: page light, title bar light, saved' (-not (Dark) -and (Bg) -eq 'rgb(255, 255, 255)' -and [Th]::DarkTitle($h) -eq 0 -and (Saved) -eq 'light') ("background $(Bg); dark title bar $([Th]::DarkTitle($h)); saved '$(Saved)'")
+  Check 'Light: page light, title bar light, saved' (-not (Dark) -and (Bg) -eq 'rgb(244, 244, 246)' -and [Th]::DarkTitle($h) -eq 0 -and (Saved) -eq 'light') ("background $(Bg); dark title bar $([Th]::DarkTitle($h)); saved '$(Saved)'")
   $pillText = JsOn $pillWs "(()=>{const d=document.createElement('span');d.style.color='var(--et-text-2)';document.body.appendChild(d);const c=getComputedStyle(d).color;d.remove();return c+' / '+getComputedStyle(document.body).colorScheme})()"
   Check 'Light: the pill stays dark (light text, dark scheme)' ($pillText -eq 'rgba(255, 255, 255, 0.8) / dark') $pillText
   AuditAll 'Light'

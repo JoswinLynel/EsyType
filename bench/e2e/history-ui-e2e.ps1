@@ -189,8 +189,8 @@ try {
   Seed 'Filtered entry about melons.' 0 'slack.exe'; Seed 'Ten days of grapes.' 10 'slack.exe'
   OpenHistory
   $rows = Rows; $today = (Get-Date).Date
-  $hero = Find-El $root "$($rows.Count) dictations" -Tries 25   # a chip's text may be exposed as any kind of element
-  Check 'Hero shows how many dictations' ([bool]$hero) "$($rows.Count) in the database"
+  $hero = Find-El $root "*$($rows.Count) dictations*" -Like -Tries 25   # the summary line beside the buttons (the redesign moved the count out of the hero)
+  Check 'Summary shows how many dictations' ([bool]$hero) "$($rows.Count) in the database"
   Invoke-El (Find-El $root 'Today' $CT::Button); Start-Sleep 1.2
   $todayRows = @($rows | Where-Object { [DateTimeOffset]::FromUnixTimeMilliseconds([int64]$_.created_at).LocalDateTime -ge $today }).Count
   Check 'Today shows only today''s dictations' ((Items).Count -eq $todayRows -and -not (ItemFor 'grapes')) "$((Items).Count) shown, $todayRows today"

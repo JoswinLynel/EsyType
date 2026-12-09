@@ -33,7 +33,7 @@ function Js([string]$expr) {
 }
 function Go([string]$page) { Js "(()=>{const b=[...document.querySelectorAll('.side nav button')].find(b=>b.querySelector('.side-label')?.textContent.trim()==='$page');b.click();return !!b})()" | Out-Null; Start-Sleep 1.6 }
 function Click([string]$sel, [string]$text) { Js "(()=>{const b=[...document.querySelectorAll('$sel')].find(b=>b.textContent.trim()==='$text');if(b)b.click();return !!b})()" | Out-Null; Start-Sleep 0.8 }
-function Tile([int]$i) { Js "(()=>{const t=document.querySelectorAll('.tile')[$i];return t?[...t.children].map(c=>c.textContent.trim()).join(' | '):''})()" }
+function Tile([int]$i) { Js "(()=>{const t=document.querySelectorAll('.tile')[$i];return t?[...t.querySelectorAll(':scope>span')].map(c=>c.textContent.trim()).join(' | '):''})()" }
 function Text([string]$sel) { Js "(()=>{const e=document.querySelector('$sel');return e?e.textContent.trim():''})()" }
 
 try {
@@ -53,7 +53,7 @@ try {
     Click '.chart-head .seg button' "$n days"
     $bars = Js "document.querySelectorAll('.bars-plot .bar').length"
     $head = Text '.chart-head .small'; $avg = Text '.avg-label'
-    Check "Words per day, $n days: $n bars, total and average" ($bars -eq $n -and $head -eq "$($want.span."$n"[0]) words in $n days" -and $avg -eq "avg $($want.span."$n"[1])") "$bars bars; '$head'; '$avg'"
+    Check "Words per day, $n days: $n bars, total and average" ($bars -eq $n -and $head -eq "$($want.span."$n"[0]) words in $n days" -and $avg -eq "Average $($want.span."$n"[1])") "$bars bars; '$head'; '$avg'"
   }
   $cells = Js "(()=>{const c=[...document.querySelectorAll('.heat-grid .cell')];return c.length+'/'+c.filter(x=>Number(x.dataset.level)>0).length+'/'+c.filter(x=>x.dataset.level==='4').length})()"
   Check 'Activity: 18 weeks x 7 days; active days coloured; one busiest day' ($cells -eq "126/$($want.active)/1") "$cells (want 126/$($want.active)/1)"

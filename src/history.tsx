@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { suggestCorrection } from "./dictionary";
-import { ask, Banner, Empty, exported, Icon, listArrows, NoMatch, SearchBox, SkeletonRows, Switch, toast, toastError, useRefocus } from "./ui";
+import { appName, ask, Banner, Empty, exported, Icon, listArrows, NoMatch, SearchBox, SkeletonRows, Switch, toast, toastError, useRefocus } from "./ui";
 import { PageTop, Wave } from "./hero";
 
 export type HistorySettings = {
@@ -60,7 +60,7 @@ function EditSheet({ e, text, close, saved }: { e: Entry; text: string; close: (
   );
 }
 
-const appInitial = (app: string) => app.replace(/\.exe$/i, "").slice(0, 1).toUpperCase();
+const appInitial = (app: string) => appName(app).slice(0, 1).toUpperCase();
 
 function Item({ e, query, edge, group, onChange, deleting }: { e: Entry; query: string; edge: string; group: number; onChange: () => void; deleting: () => void }) {
   const text = e.edited_text ?? e.final_text;
@@ -73,7 +73,7 @@ function Item({ e, query, edge, group, onChange, deleting }: { e: Entry; query: 
     try { await invoke(cmd, args); if (done) toast(done); onChange(); } catch (err) { toastError(err); }
   };
   const style = e.mode === "clean" ? (e.style && e.style !== "standard" ? `Clean, ${e.style[0].toUpperCase() + e.style.slice(1)}` : "Clean") : "Verbatim";
-  const details = [e.app, `${e.word_count} ${e.word_count === 1 ? "word" : "words"}`, `${Math.max(1, Math.round(e.audio_ms / 1000))} s spoken`, style,
+  const details = [e.app && appName(e.app), `${e.word_count} ${e.word_count === 1 ? "word" : "words"}`, `${Math.max(1, Math.round(e.audio_ms / 1000))} s spoken`, style,
     e.edited_text !== null ? "edited" : null, e.undone ? "undone" : null].filter(Boolean).join(" · ");
   return (
     <li className={"hrow" + edge} ref={li} style={{ animationDelay: `${group * 70}ms` }}>
@@ -203,13 +203,11 @@ export function HistoryPage({ settings, available, dbError, openPrivacy, tryIt }
   };
   const n = (x: number, one: string, many: string) => `${x.toLocaleString()} ${x === 1 ? one : many}`;
   const chips = stats && stats.dictations > 0 ? <>
-    <span className="hero-chip">{n(stats.dictations, "dictation", "dictations")}</span>
-    <span className="hero-chip">{n(stats.words, "word", "words")}</span>
     {stats.not_inserted > 0 && <button className="hero-chip act" onClick={() => setShow("failed")}>{stats.not_inserted} not inserted</button>}
   </> : undefined;
   const filters: [Show, string][] = [["", "All"], ["today", "Today"], ["week", "This week"],
     ...(stats && stats.not_inserted > 0 ? [["failed", "Not inserted"] as [Show, string]] : []),
-    ...(stats?.apps ?? []).map((a) => [`app:${a}`, a.replace(/\.exe$/i, "")] as [Show, string])];
+    ...(stats?.apps ?? []).map((a) => [`app:${a}`, appName(a)] as [Show, string])];
   // One flat list (the keyboard and the refocus after a delete work along it); each day starts with a heading row
   // and its dictations are drawn as one card.
   const day = (e: Entry) => new Date(e.created_at).toDateString();
@@ -242,7 +240,7 @@ export function HistoryPage({ settings, available, dbError, openPrivacy, tryIt }
             <button className="btn sm danger" aria-label="Delete all history" disabled={!stats || stats.dictations === 0} onClick={clearAll}>Delete all</button>
           </span>
         </div>
-        <SearchBox label="Search history" placeholder="Search your dictations" value={query} onChange={setQuery} />
+        <SearchBox label="Search history" placeholder="Search" value={query} onChange={setQuery} />
         {stats && stats.dictations > 0 && (
           <div className="chips" role="group" aria-label="Show">
             {filters.map(([v, label]) => <button key={v} className={"fchip" + (show === v ? " on" : "")} aria-pressed={show === v} onClick={() => setShow(v)}>{label}</button>)}

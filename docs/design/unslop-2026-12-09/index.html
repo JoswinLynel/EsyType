@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EsyType redesign proposal</title>
+<meta name="claude:search" content="A before and after design proposal for the EsyType Windows dictation app. Drag a slider over each screen to compare today's app with the proposed black and white design that keeps frosted glass and the amber, white and blue wave. Includes the design audit, the direction, the new tokens and the decisions left to make. Also called a redesign review or UI comparison.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a design review for the product owner, calm and exact
+   IDEA a studio contact sheet: each screen shown as shot, then as proposed, one slider between
+   PICTURE the four real screens, full width, with a drag divider
+   COLOUR black and white like esyai.co.uk; the only colour is the wave (amber, white, blue)
+   TYPE Instrument Serif italic titles + Segoe UI Variable / Inter text
+   LAYOUT title and verdict, then one full-width comparison per screen with its changes beneath; audit, direction, tokens, decisions */
+:root{color-scheme:light dark;--bg:light-dark(#f5f5f7,#000);--ink:light-dark(#1d1d1f,#f5f5f7);--sub:light-dark(#6e6e73,#a1a1a6);--line:light-dark(rgba(0,0,0,.1),rgba(255,255,255,.12));--card:light-dark(#fff,#0d0d0d);--serif:"Instrument Serif",Georgia,serif;--ui:"Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif;--wave:linear-gradient(to top,#27669a,#fff 45%,#dfa164)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--ui);overflow-x:clip;-webkit-font-smoothing:antialiased}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1.t{font:italic 400 clamp(44px,6vw,72px)/1 var(--serif);margin:0 0 16px;letter-spacing:-.02em}
+h2{font:italic 400 clamp(32px,4vw,44px)/1.05 var(--serif);margin:0 0 8px;letter-spacing:-.01em}
+h3{font:500 18px/1.3 var(--ui);margin:0 0 4px}
+p{margin:0 0 12px;max-width:70ch}
+.lede{font-size:clamp(17px,1.6vw,20px);color:var(--sub);max-width:62ch}
+.top{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:32px;align-items:end;margin-bottom:28px}
+.keep{border:1px solid var(--line);border-radius:16px;padding:20px 22px;background:var(--card)}
+.keep h3{margin-bottom:10px}
+.keep ul{margin:0;padding:0;list-style:none;font-size:14px}
+.keep li{padding:6px 0;border-top:1px solid var(--line);display:flex;gap:10px}
+.keep li:first-child{border-top:0}
+.keep li b{font-weight:500;min-width:9em}
+.keep li span{color:var(--sub)}
+.ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:0 0 20px}
+.sg{display:inline-flex;padding:2px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+.sg button{font:500 14px var(--ui);color:var(--sub);background:none;border:0;border-radius:8px;min-height:40px;padding:0 16px;cursor:pointer}
+.sg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.sg button:focus-visible,.cmp input:focus-visible{outline:2px solid #0a84ff;outline-offset:2px}
+.hint{font-size:14px;color:var(--sub)}
+.scr{margin:0 0 56px}
+.scrh{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 24px;margin-bottom:14px}
+.cmp{position:relative;aspect-ratio:1400/935;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#000;--x:50%;--s:1;touch-action:pan-y}
+.cmp img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.aft{position:absolute;inset:0;clip-path:inset(0 0 0 var(--x))}
+.sc{width:1200px;height:802px;transform:scale(var(--s));transform-origin:0 0}
+.div{position:absolute;top:0;bottom:0;left:var(--x);width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.3);pointer-events:none}
+.div::after{content:"\2039\00a0\203A";position:absolute;top:50%;left:50%;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;background:#fff;color:#000;font:500 18px/40px var(--ui);text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.cmp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:ew-resize}
+.cmp input:focus-visible~.div::after{outline:3px solid #0a84ff}
+.tag{position:absolute;bottom:10px;font:500 12px var(--ui);color:#fff;background:rgba(0,0,0,.6);padding:4px 10px;border-radius:6px;pointer-events:none}
+.tag.l{left:10px}.tag.r{right:10px}
+.chg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:0 32px;margin-top:16px;font-size:14.5px}
+.chg div{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr);gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.chg s{text-decoration:none;color:var(--sub)}
+.chg i{font-style:normal;color:var(--sub);text-align:center}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:11px 16px;border-top:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--sub);border-top:0;font-size:13px}
+td:first-child{font-weight:500}
+.dir{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
+.dl{margin:0}
+.dl div{display:grid;grid-template-columns:7em minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.dl dt{color:var(--sub)}
+.dl dd{margin:0}
+.stage{border-radius:16px;background:linear-gradient(#151517,#0b0b0c);border:1px solid rgba(255,255,255,.08);display:grid;place-items:center;min-height:240px;position:relative;overflow:hidden}
+.stage p{position:absolute;left:20px;bottom:12px;margin:0;font-size:13px;color:rgba(235,235,245,.6)}
+.wave{display:flex;align-items:center;gap:4px}
+.wave i{display:block;border-radius:3px;background:var(--wave);background-position:center}
+.tok{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}
+.tk{border:1px solid var(--line);border-radius:16px;padding:20px;background:var(--card)}
+.sw{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:13.5px;padding:5px 0}
+.sw b{width:28px;height:28px;border-radius:7px;border:1px solid var(--line)}
+.sw code{font:12px "Cascadia Mono",Consolas,monospace;color:var(--sub)}
+.spec{font:italic 400 44px/1 var(--serif);margin:4px 0 12px}
+.rad{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.rad div{border:1.5px solid var(--ink);opacity:.8;display:grid;place-items:center;font-size:12px}
+.q{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+.q .tk h3{margin-bottom:8px}
+.q ol{margin:0;padding-left:20px;font-size:14.5px}
+.q li{margin-bottom:6px}
+.rec{color:var(--ink);font-weight:500}
+small,.fine{font-size:13px;color:var(--sub)}
+@media(max-width:820px){.top,.dir{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:8px 10px}.chg div{grid-template-columns:minmax(0,1fr)}.chg i{display:none}}
+
+/* ---------- the proposed app (drawn at 1200 x 802, then scaled) ---------- */
+.app{--wave:linear-gradient(to top,#27669a,#fff 45%,#dfa164);--hz:linear-gradient(90deg,#27669a,#6f9cc4 48%,#dfa164);--lg:rgba(255,255,255,.075);--rim:inset 0 1px 0 rgba(255,255,255,.26),inset 0 0 0 1px rgba(255,255,255,.09),inset 0 -1px 0 rgba(255,255,255,.04),0 6px 18px rgba(0,0,0,.28);--sheen:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,0) 42%);--ig:url(#wgD);--h0:rgba(255,255,255,.06);--h1:#1f3d5e;--h2:#27669a;--h3:#7fa6c9;--h4:#dfa164;--t1:#f5f5f7;--t2:rgba(235,235,245,.64);--t3:rgba(235,235,245,.4);--hl:rgba(255,255,255,.09);--glass:rgba(255,255,255,.045);--gsh:inset 0 1px 0 rgba(255,255,255,.06);--sel:rgba(255,255,255,.09);--side:rgba(255,255,255,.025);--tint:rgba(14,14,16,.84);--field:rgba(255,255,255,.06);--btn:#f5f5f7;--btnt:#000;--segon:rgba(255,255,255,.16);--barn:rgba(255,255,255,.17);--red:#ff6961;--knob:#1c1c1e;--panel:rgba(30,30,33,.8);--scrim:rgba(0,0,0,.5);--wall:radial-gradient(55% 55% at 12% 18%,#24476b,transparent),radial-gradient(50% 50% at 88% 85%,#6a4626,transparent),#0a0c11;
+position:relative;width:1200px;height:802px;overflow:hidden;font:14px/1.45 var(--ui);color:var(--t1);text-align:left}
+.app.lt{--wave:linear-gradient(to top,#27669a,#9fbad3 45%,#e6c39a 58%,#c98a45);--hz:linear-gradient(90deg,#27669a,#7fa6c9 48%,#d69a55);--lg:rgba(255,255,255,.58);--rim:inset 0 1px 0 #fff,inset 0 0 0 1px rgba(255,255,255,.7),0 0 0 .5px rgba(0,0,0,.1),0 6px 18px rgba(0,0,0,.08);--sheen:linear-gradient(160deg,rgba(255,255,255,.7),rgba(255,255,255,0) 45%);--ig:url(#wgL);--h0:rgba(0,0,0,.05);--h1:#d4e2ee;--h2:#8fb3d1;--h3:#27669a;--h4:#d0893c;--t1:#1d1d1f;--t2:rgba(60,60,67,.72);--t3:rgba(60,60,67,.5);--hl:rgba(0,0,0,.08);--glass:rgba(255,255,255,.72);--gsh:0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.04);--sel:rgba(0,0,0,.06);--side:rgba(255,255,255,.35);--tint:rgba(244,244,246,.82);--field:rgba(0,0,0,.035);--btn:#1d1d1f;--btnt:#fff;--segon:#fff;--barn:rgba(0,0,0,.13);--red:#d70015;--knob:#fff;--panel:rgba(250,250,252,.82);--scrim:rgba(0,0,0,.22);--wall:radial-gradient(55% 55% at 12% 18%,#bcd3ea,transparent),radial-gradient(50% 50% at 88% 85%,#efd6bd,transparent),#eceef2}
+.app svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.wl{position:absolute;inset:-80px;background:var(--wall);filter:blur(50px)}
+.tn{position:absolute;inset:0;background:var(--tint)}
+.tb{position:absolute;top:0;left:0;right:0;height:28px;display:flex;align-items:center;gap:8px;padding-left:12px;font-size:12px;color:var(--t2)}
+.tb .ico{width:16px;height:16px;border-radius:4px;background:#111;display:grid;place-items:center}
+.tb .wave{gap:1px}
+.wc{margin-left:auto;display:flex}
+.wc span{width:46px;height:28px;display:grid;place-items:center}
+.sb{position:absolute;top:28px;bottom:0;left:0;width:240px;padding:16px 12px 16px;background:var(--side);border-right:1px solid var(--hl);display:flex;flex-direction:column}
+.logo{font:italic 400 28px/1 var(--serif);padding:12px 12px 24px;letter-spacing:-.01em}
+.ni{display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;border-radius:8px;color:var(--t2);margin-bottom:2px}
+.ni.on{background:var(--sel);color:var(--t1);font-weight:500;box-shadow:inset 0 0 0 1px var(--hl)}
+.grp{font-size:12px;color:var(--t3);padding:24px 12px 8px}
+.sbf{margin-top:auto}
+.st8{display:flex;align-items:center;gap:8px;padding:14px 12px 0;margin-top:8px;border-top:1px solid var(--hl);font-size:12px;color:var(--t3)}
+.dot{width:6px;height:6px;border-radius:50%;background:#30d158;flex:none}
+.mn{position:absolute;top:28px;left:240px;right:0;bottom:0;padding:36px 48px;overflow:hidden}
+.ph{display:flex;align-items:baseline;gap:16px;margin-bottom:22px}
+.ph h1{font:italic 400 42px/1 var(--serif);margin:0;letter-spacing:-.01em}
+.ph .d{color:var(--t2)}
+.ph .act{margin-left:auto;display:flex;gap:8px;align-self:center;align-items:center}
+.gl{background:var(--glass);border:1px solid var(--hl);border-radius:16px;box-shadow:var(--gsh)}
+.btn{height:32px;padding:0 14px;border-radius:8px;font:500 13px var(--ui);display:inline-flex;align-items:center;gap:6px;border:1px solid var(--hl);background:var(--field);color:var(--t1);white-space:nowrap}
+.btn.q{background:none;border-color:transparent;color:var(--red)}
+.app kbd{font:500 12px/1 var(--ui);padding:3px 6px 4px;border-radius:5px;border:1px solid rgba(255,255,255,.16);border-bottom-width:2px;background:rgba(255,255,255,.07);color:#f5f5f7;margin:0 1px}
+.note{display:flex;align-items:center;gap:12px;height:48px;padding:0 8px 0 16px;margin-bottom:16px;border-radius:12px;font-size:13.5px}
+.note .rd{width:8px;height:8px;border-radius:50%;background:var(--red);flex:none}
+.note .btn{margin-left:auto}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px}
+.stg{border-radius:16px;background:linear-gradient(#161618,#0b0b0c);border:1px solid rgba(255,255,255,.08);color:#f5f5f7;padding:32px 32px 30px;display:grid;grid-template-columns:minmax(0,1fr) 210px;align-items:center;gap:24px}
+.app.lt .stg{border-color:rgba(0,0,0,.2);box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.stg h2{font:italic 400 38px/1.05 var(--serif);margin:0 0 14px;letter-spacing:-.01em}
+.stg p{font-size:14px;line-height:1.85;color:rgba(235,235,245,.66);margin:0 0 20px;max-width:none}
+.stg .btn{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.14);color:#f5f5f7}
+.sts{padding:22px 24px}
+.fg{display:flex;align-items:baseline;gap:8px;margin-bottom:14px}
+.fg b,.st b{font:500 30px/1 var(--ui);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.fg span{color:var(--t2);font-size:13px}
+.kv{display:flex;justify-content:space-between;font-size:13px;color:var(--t2);padding:9px 0 0;margin-top:9px;border-top:1px solid var(--hl)}
+.kv b{color:var(--t1);font-weight:500;font-variant-numeric:tabular-nums}
+.lh{display:flex;align-items:center;justify-content:space-between;margin:28px 0 10px;font-size:13px;font-weight:500;color:var(--t2)}
+.ib{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;border:1px solid var(--hl);background:var(--field);color:var(--t2)}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:16px;align-items:center;height:48px;padding:0 20px;border-top:1px solid var(--hl)}
+.row:first-child{border-top:0}
+.tm{color:var(--t3);font-size:13px;font-variant-numeric:tabular-nums}
+.tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap{color:var(--t3);font-size:12.5px}
+.priv{display:flex;align-items:center;gap:16px;padding:16px 20px;margin-bottom:16px}
+.priv div{flex:1}
+.priv b{font-weight:500;display:block}
+.priv span{color:var(--t2);font-size:13px}
+.priv a{color:var(--t2);font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.tg{width:38px;height:22px;border-radius:11px;background:var(--t1);position:relative;flex:none}
+.tg::after{content:"";position:absolute;top:2px;right:2px;width:18px;height:18px;border-radius:50%;background:var(--knob)}
+.srch{display:flex;align-items:center;gap:10px;height:40px;padding:0 14px;border-radius:10px;background:var(--field);border:1px solid var(--hl);color:var(--t3);margin-bottom:12px}
+.flt{display:flex;gap:8px;align-items:center;margin-bottom:20px}
+.seg{display:inline-flex;padding:2px;border-radius:9px;background:var(--field);border:1px solid var(--hl)}
+.seg span{height:28px;padding:0 12px;display:grid;place-items:center;border-radius:7px;font-size:13px;color:var(--t2)}
+.seg .on{background:var(--segon);color:var(--t1);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.chip{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--hl);font-size:13px;color:var(--t2);display:inline-flex;align-items:center}
+.vl{width:1px;height:20px;background:var(--hl);margin:0 4px}
+.dh{font-size:13px;font-weight:500;color:var(--t2);margin-bottom:10px}
+.dh span{color:var(--t3);font-weight:400;margin-left:6px}
+.hr{display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;padding:16px 20px;border-top:1px solid var(--hl)}
+.hr:first-child{border-top:0}
+.at{width:22px;height:22px;border-radius:6px;background:var(--field);border:1px solid var(--hl);display:grid;place-items:center;font-size:11px;font-weight:600;color:var(--t2);margin-top:8px}
+.hr .tx{white-space:normal}
+.mt{color:var(--t3);font-size:12.5px;margin-top:4px}
+.sub{color:var(--t2);margin:-10px 0 22px}
+.strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.st{padding:20px 24px;border-left:1px solid var(--hl)}
+.st:first-child{border-left:0}
+.st b{display:block;margin-bottom:12px;font-size:28px}
+.st .l{font-size:13px;font-weight:500}
+.st .c{font-size:12.5px;color:var(--t3)}
+.st .c u{color:var(--t2);text-underline-offset:2px}
+.cc{padding:22px 24px 18px;margin-top:16px}
+.cch{display:flex;justify-content:space-between;align-items:flex-start}
+.cch b{font-weight:500;font-size:15px;display:block}
+.cch span{color:var(--t2);font-size:13px}
+.bars{position:relative;height:236px;display:flex;align-items:flex-end;gap:6px;margin:22px 84px 0 0;border-bottom:1px solid var(--hl)}
+.bars i{flex:1;border-radius:3px 3px 0 0;background:var(--barn)}
+.bars i.now{background:var(--wave);background-size:100% 236px;background-position:bottom}
+.avg{position:absolute;left:0;right:-84px;border-top:1px dashed var(--t3)}
+.avg span{position:absolute;right:0;top:-9px;font-size:12px;color:var(--t2);line-height:16px}
+.xl{display:flex;justify-content:space-between;margin-right:84px;font-size:12px;color:var(--t3);padding-top:8px}
+.bot{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;margin-top:16px}
+.hm{display:grid;grid-template-columns:repeat(18,16px);grid-auto-flow:column;grid-template-rows:repeat(7,16px);gap:4px;margin-top:16px}
+.hm i{border-radius:4px;background:var(--t1)}
+.wk{margin-top:14px;font-size:13px}
+.wk div{display:grid;grid-template-columns:36px minmax(0,1fr) 48px;gap:10px;align-items:center;padding:3px 0;color:var(--t2)}
+.wk em{font-style:normal;height:6px;border-radius:3px;background:var(--barn)}
+.wk b{font-weight:500;color:var(--t1);text-align:right;font-variant-numeric:tabular-nums}
+.scm{position:absolute;inset:0;background:var(--scrim);backdrop-filter:blur(6px)}
+.pn{position:absolute;left:96px;top:66px;width:1008px;height:704px;border-radius:20px;background:var(--panel);backdrop-filter:blur(40px) saturate(1.5);border:1px solid var(--hl);box-shadow:0 24px 64px rgba(0,0,0,.35),var(--gsh);display:grid;grid-template-columns:224px minmax(0,1fr);overflow:hidden}
+.pnv{padding:20px 12px;border-right:1px solid var(--hl);display:flex;flex-direction:column}
+.pnv .ni{height:32px}
+.pnv .grp{padding:4px 12px 8px}
+.pnv hr{border:0;border-top:1px solid var(--hl);margin:12px}
+.ver{margin-top:auto;padding:0 12px;font-size:12px;color:var(--t3);line-height:1.8}
+.pnc{padding:32px 40px;overflow:hidden}
+.pnc h1{font:italic 400 38px/1 var(--serif);margin:0 0 24px}
+.sec{padding:22px 24px;margin-bottom:16px}
+.sl{font-size:15px;font-weight:500;margin-bottom:14px}
+.hlp{color:var(--t2);font-size:13px;line-height:1.55;margin:12px 0 22px;max-width:none}
+.srow{display:flex;justify-content:space-between;font-size:14px;font-weight:500;margin-bottom:12px}
+.srow span{color:var(--t2);font-weight:400}
+.trk{position:relative;height:4px;border-radius:2px;background:var(--hl)}
+.trk::before{content:"";position:absolute;left:0;top:0;bottom:0;width:50%;border-radius:2px;background:var(--t1)}
+.trk::after{content:"";position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.35),0 0 0 .5px rgba(0,0,0,.2)}
+.rcm{text-align:center;font-size:12px;color:var(--t3);margin:12px 0 16px}
+.pv{position:relative;height:150px;border-radius:12px;overflow:hidden;display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--hl)}
+.pv>div:first-child{background:repeating-linear-gradient(#f3f2ee 0 20px,#cfcfcf 20px 22px)}
+.pv>div:nth-child(2){background:repeating-linear-gradient(#1b2234 0 20px,#2d3448 20px 22px)}
+.pl{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;border-radius:999px;background:rgba(22,22,24,.75);border:1px solid rgba(255,255,255,.16);color:#fff;font-weight:500;white-space:nowrap}
+.pl.a{top:18px;height:44px;padding:0 18px 0 16px}
+.pl.b{top:86px;height:46px;padding:0 6px 0 18px;font-size:14px}
+.pl .rd{width:8px;height:8px;border-radius:50%;background:#ff453a}
+.pl .w{color:#000;background:#fff;border-radius:999px;padding:8px 14px}
+.pl .n{border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:8px 14px}
+.unc{font-size:12px;color:var(--t3);margin-top:8px}
+.fld{height:40px;border-radius:10px;border:1px solid var(--hl);background:var(--field);display:flex;align-items:center;padding:0 14px;width:420px;margin-top:8px}
+
+/* ---------- round 2: liquid glass, wave colour on what is on or live ---------- */
+.tn{background:var(--tint);opacity:.92}
+.lq,.gl,.btn,.ib,.ni.on,.seg,.chip,.srch,.fld,.mdl{position:relative;background:var(--lg);border:0;box-shadow:var(--rim);backdrop-filter:blur(24px) saturate(1.8)}
+.lq::before,.gl::before,.btn::before,.ni.on::before,.seg::before,.mdl::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--sheen);pointer-events:none}
+.gl{border-radius:20px}
+.gl>*{position:relative}
+.ni.on{border-radius:10px;color:var(--t1)}
+.ni.on svg.i{stroke:var(--ig);stroke-width:1.75}
+.btn{border-radius:10px}
+.btn.q{background:none;box-shadow:none;backdrop-filter:none}.btn.q::before{display:none}
+.srch{border-radius:12px}
+.chip{border-radius:10px;background:transparent;box-shadow:inset 0 0 0 1px var(--hl);backdrop-filter:none}
+.chip.on{background:var(--lg);box-shadow:var(--rim);color:var(--t1);font-weight:500}
+/* segmented control: glass capsule track, raised glass thumb */
+.seg{border-radius:999px;padding:3px;gap:2px;background:var(--field);box-shadow:inset 0 1px 2px rgba(0,0,0,.25),inset 0 0 0 1px var(--hl)}
+.app.lt .seg{box-shadow:inset 0 1px 2px rgba(0,0,0,.08),inset 0 0 0 1px rgba(0,0,0,.05)}
+.seg::before{display:none}
+.seg span{height:28px;border-radius:999px;padding:0 14px;display:flex;gap:6px;align-items:center;position:relative}
+.seg .on{background:rgba(255,255,255,.16);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 0 0 1px rgba(255,255,255,.12),0 2px 8px rgba(0,0,0,.3)}
+.app.lt .seg .on{background:#fff;box-shadow:inset 0 1px 0 #fff,0 0 0 .5px rgba(0,0,0,.08),0 2px 8px rgba(0,0,0,.12)}
+.seg .on svg.i{stroke:var(--ig)}
+.app.lt .seg .on.od,.app:not(.lt) .seg .on.ol{background:none;box-shadow:none;color:var(--t2);font-weight:400}
+.app.lt .seg .on.od svg.i,.app:not(.lt) .seg .on.ol svg.i{stroke:currentColor}
+/* switch: wave-lit track, glass capsule knob (iOS 26 style) */
+.tg{width:52px;height:30px;border-radius:15px;background:var(--hz);box-shadow:inset 0 1px 3px rgba(0,0,0,.3),inset 0 0 0 .5px rgba(0,0,0,.2)}
+.tg::after{top:3px;right:3px;width:32px;height:24px;border-radius:12px;background:linear-gradient(#fff,#eef0f3);box-shadow:inset 0 1px 0 #fff,0 0 0 .5px rgba(0,0,0,.12),0 2px 6px rgba(0,0,0,.3)}
+.tg.off{background:var(--field);box-shadow:inset 0 1px 3px rgba(0,0,0,.25),inset 0 0 0 1px var(--hl)}
+.tg.off::after{right:auto;left:3px}
+/* slider: wave fill, glass capsule thumb */
+.trk{height:6px;border-radius:3px;background:var(--field);box-shadow:inset 0 1px 2px rgba(0,0,0,.3),inset 0 0 0 1px var(--hl)}
+.trk::before{width:75%;border-radius:3px;background:var(--hz)}
+.trk::after{left:75%;width:38px;height:24px;margin:-12px 0 0 -19px;border-radius:12px;background:linear-gradient(rgba(255,255,255,.95),rgba(236,238,242,.9));box-shadow:inset 0 1px 0 #fff,0 0 0 .5px rgba(0,0,0,.15),0 3px 10px rgba(0,0,0,.3)}
+.rcm{text-align:left;padding-left:calc(75% - 36px)}
+/* model status, refined from the old green pill */
+.mdl{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px 0 12px;border-radius:999px;margin:12px 0 0 4px;font-size:12.5px;color:var(--t2);align-self:flex-start}
+.mdl b{font-weight:500;color:var(--t1)}
+.mdl .dot{width:8px;height:8px;background:#30d158;box-shadow:0 0 0 3px rgba(48,209,88,.18)}
+.app.lt .mdl .dot{background:#1f9e46;box-shadow:0 0 0 3px rgba(31,158,70,.16)}
+/* brand meters inside stats */
+.mtr{display:flex;align-items:flex-end;gap:2px;height:20px;margin:10px 0 2px}
+.mtr i{flex:1;border-radius:1.5px;background:var(--wave);background-size:100% 20px;background-position:bottom}
+.vs{display:grid;grid-template-columns:52px minmax(0,1fr) 28px;gap:8px;align-items:center;font-size:11.5px;color:var(--t3);margin-top:6px;font-variant-numeric:tabular-nums}
+.vs em{height:6px;border-radius:3px;background:var(--hz)}
+.vs em.g{background:var(--barn)}
+.vs b{font-weight:500;color:var(--t2);text-align:right}
+.stk{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:10px 0 2px}
+.stk i{height:6px;border-radius:3px;background:var(--hz);background-size:700% 100%}
+.sx{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--hl)}
+.sx .fg{margin-bottom:0}
+.sts .kv:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.st .mtr,.st .vs,.st .two{margin:0 0 12px}
+.st b{margin-bottom:10px}
+.two{display:flex;height:6px;border-radius:3px;overflow:hidden;gap:2px}
+.two em{background:var(--barn)}.two em.w{background:var(--hz)}
+.track0{height:6px;border-radius:3px;background:var(--field);box-shadow:inset 0 0 0 1px var(--hl);margin:0 0 12px}
+/* chart and lists in the wave */
+.bars i{background:linear-gradient(to top,#27669a,#4f86b5 55%,#dfa164);background-size:100% 236px;background-position:bottom;opacity:.62}
+.bars i.now{background:var(--wave);background-size:100% 236px;background-position:bottom}
+.bars i.now{opacity:1}
+.app.lt .bars i{opacity:.7}.app.lt .bars i.now{opacity:1}
+.hm i{background:var(--h0)}
+.hm i.l1{background:var(--h1)}.hm i.l2{background:var(--h2)}.hm i.l3{background:var(--h3)}.hm i.l4{background:var(--h4)}
+.hml{display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--t3);margin-top:12px}
+.hml i{width:10px;height:10px;border-radius:3px}
+.wk em{background:var(--hz)}
+/* wave stages: Dictation and History; always dark like a booth */
+.stg{--wave:linear-gradient(to top,#27669a,#fff 45%,#dfa164);border-radius:20px;position:relative;isolation:isolate;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+.stg::after{content:"";position:absolute;right:-60px;top:50%;width:420px;height:220px;margin-top:-110px;background:radial-gradient(closest-side,rgba(39,102,154,.28),transparent 70%),radial-gradient(closest-side at 70% 40%,rgba(223,161,100,.16),transparent 70%);pointer-events:none}
+.stg>*{position:relative;z-index:1}
+.stg .btn{background:rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 0 0 1px rgba(255,255,255,.12),0 4px 12px rgba(0,0,0,.3)}
+.stg .btn::before{background:linear-gradient(160deg,rgba(255,255,255,.18),transparent 45%)}
+.tb .ico{width:auto;height:16px;padding:0 3px;overflow:hidden;--wave:linear-gradient(to top,#27669a,#fff 45%,#dfa164)}
+.hs{grid-template-columns:minmax(0,1fr) 300px;padding:28px 32px;margin-bottom:20px}
+.hs h2{font-size:34px;margin-bottom:10px}
+.hs p{margin-bottom:16px;line-height:1.6}
+.kp{display:inline-flex;align-items:center;gap:14px;height:44px;padding:0 8px 0 16px;border-radius:999px;font-size:13.5px;font-weight:500;background:rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 0 1px rgba(255,255,255,.1),0 4px 14px rgba(0,0,0,.3);--hz:linear-gradient(90deg,#27669a,#6f9cc4 48%,#dfa164)}
+.kp a{color:rgba(235,235,245,.6);font-weight:400;font-size:13px;text-decoration:underline;text-underline-offset:3px;margin-left:4px}
+.kp .tg{margin-left:2px}
+.pvl{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+/* round-2 summary on the page */
+.r2{border:1px solid var(--line);border-radius:16px;padding:18px 22px;background:var(--card);margin:0 0 24px}
+.r2 h3{margin-bottom:8px}
+.r2 ul{margin:0;padding-left:18px;font-size:14.5px;columns:2 320px;column-gap:32px}
+.r2 li{margin-bottom:4px;break-inside:avoid}
+.kit{border-radius:16px;overflow:hidden;display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line)}
+.kit .app{width:auto;height:auto;padding:28px 28px 24px;display:flex;flex-direction:column;gap:18px}
+.kit .app>*:not(.wl):not(.tn){position:relative}
+.kit .row2{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.kit .cap{font-size:12px;color:var(--t3)}
+@media(max-width:820px){.kit{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs><linearGradient id="wgD" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dfa164"/><stop offset=".5" stop-color="#f5f5f7"/><stop offset="1" stop-color="#5b9bd0"/></linearGradient><linearGradient id="wgL" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b8702a"/><stop offset="1" stop-color="#27669a"/></linearGradient></defs>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></symbol>
+<symbol id="mon" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+<symbol id="mic"viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+<symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+<symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M17 6H3"/><path d="M21 12H8"/><path d="M21 18H8"/><path d="M3 12v6"/></symbol>
+<symbol id="pen" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+<symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="min" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+<symbol id="max" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</svg>
+
+<section class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1 class="t">EsyType, redesigned</h1>
+      <p class="lede">Black and white like esyai.co.uk, lit by the wave: its blue and amber mark everything that is on, live or counted. Liquid Glass controls over the frosted window, the wave cards back on their pages, and the recording pill exactly as it is.</p>
+    </div>
+    <div class="keep">
+      <h3>Not changing</h3>
+      <ul>
+        <li><b>Recording pill</b><span>Shape, glass, wave and meeting prompt as today</span></li>
+        <li><b>Frosted glass</b><span>Mica window, frosted sidebar, Settings panel and dialogs; 75% pill glass</span></li>
+        <li><b>Brand</b><span>The EsyType. wordmark, the wave and its cards on each page</span></li>
+        <li><b>Pages</b><span>Same sections, features, order and wording of facts</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="ctl">
+    <div class="sg" role="group" aria-label="App theme in the comparisons">
+      <button id="thDark" aria-pressed="true">Dark</button><button id="thLight" aria-pressed="false">Light</button>
+    </div>
+    <span class="hint">Drag across each screen. Left of the line is the app today, right is the proposal.</span>
+  </div>
+  <div class="r2"><h3>Round 2, from your notes</h3><ul>
+    <li>The wave cards are back: History has its stage again, drawn like Dictation's</li>
+    <li>Blue and amber from the wave now light the stats, the chart, the heatmap, switches and sliders</li>
+    <li>The model status is the old pill again, refined: glass capsule, soft green dot, Local · Base · 4 threads</li>
+    <li>Liquid Glass, after iOS 26: glass switches with a capsule knob, glass segmented controls, slider and buttons</li>
+    <li>Cards and the selected sidebar item get a glass rim and a light sheen</li>
+    <li>Everything else from round 1 stays: no violet, sentence case, one number format</li>
+  </ul></div>
+  <div class="kit" id="kit"></div>
+  <p class="fine" style="margin:8px 0 40px">The Liquid Glass controls in both themes, drawn over the same frosted window as the screens.</p>
+
+  <div id="screens"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>What the audit found</h2>
+  <p class="lede" style="margin-bottom:20px">The app is well built and the wave is a strong mark, but violet has spread over almost every control, so nothing stands out and the screens read as generated. 17 signs on 4 pages, mostly colour, type and component shape. Layout and copy are largely sound.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Sign</th><th>Where</th><th>Change</th></tr></thead>
+    <tbody id="audit"></tbody>
+  </table></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Direction</h2>
+  <div class="dir">
+    <dl class="dl">
+      <div><dt>Product</dt><dd>EsyType types what you say into any Windows app and transcribes your meetings, all on your own PC.</dd></div>
+      <div><dt>Character</dt><dd>Quiet, exact, a little editorial.</dd></div>
+      <div><dt>World</dt><dd>A recording booth at night: black glass, white type, one lit level meter.</dd></div>
+      <div><dt>Moments</dt><dd>The wave on its dark stage on Dictation, History and the other pages that had one, and the Insights chart lit in the wave's blue and amber.</dd></div>
+      <div><dt>Signature</dt><dd>The fluted amber, white and blue wave. Its colours mean on, live or counted: switches, sliders, meters, charts and the selected icon. Chrome and text stay black and white.</dd></div>
+    </dl>
+    <div class="stage"><div class="wave" id="bigwave"></div><p>The colour of everything that is on</p></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>New tokens</h2>
+  <p class="lede" style="margin-bottom:20px">Most of the change is in <code>src/styles.css</code>: neutral chrome, the wave pair for on and counted, one Liquid Glass recipe, one type pair.</p>
+  <div class="tok">
+    <div class="tk"><h3>Dark</h3><div id="swD"></div></div>
+    <div class="tk"><h3>Light</h3><div id="swL"></div></div>
+    <div class="tk">
+      <h3>Type</h3>
+      <div class="spec">History</div>
+      <p class="fine" style="margin-bottom:14px">Instrument Serif italic, the website's own display face, for page titles and the wordmark only.</p>
+      <div style="font:500 28px/1 var(--ui);font-variant-numeric:tabular-nums;margin-bottom:6px">48,881</div>
+      <p class="fine">Segoe UI Variable for everything else: 400 and 500 weights, sentence case, tabular figures. One number format everywhere.</p>
+    </div>
+    <div class="tk">
+      <h3>Shape</h3>
+      <div class="rad">
+        <div style="width:56px;height:32px;border-radius:8px">8</div>
+        <div style="width:72px;height:40px;border-radius:10px">10</div>
+        <div style="width:96px;height:80px;border-radius:20px">20</div>
+        <div style="width:72px;height:32px;border-radius:16px">Capsule</div>
+      </div>
+      <p class="fine" style="margin-top:14px">Chips 8, buttons and fields 10, cards and the Settings panel 20. Capsules for glass switches, segments, the status and the pill.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Before I change the app</h2>
+  <div class="q">
+    <div class="tk"><h3>Your three decisions</h3><ol>
+      <li><span class="rec">Switch colour:</span> blue to amber track as shown (recommended), or solid wave blue.</li>
+      <li><span class="rec">Title font:</span> bundle Instrument Serif, the website's font (free OFL licence, one small file from Google Fonts, downloaded only with your yes), or keep Georgia italic.</li>
+      <li><span class="rec">Rollout:</span> all pages in one release, 0.11.0, after the full test run (recommended), or Dictation first.</li>
+    </ol></div>
+    <div class="tk"><h3>How it would be built</h3><ol>
+      <li>Tokens in <code>styles.css</code>, then each page: Dictation, History, Insights, Settings, then Dictionary, Snippets, Style, Scratchpad, EsyMeet and the first-run steps.</li>
+      <li>The theme suite re-checks AA contrast for every text in both themes; the other suites rerun unchanged.</li><li>Glass blur only on the window, panels and controls, not on every list row, so it stays smooth on this laptop without a graphics card.</li>
+      <li>New screenshots of every page for you to approve, then a release only on your OK.</li>
+    </ol></div>
+  </div>
+  <p class="fine" style="margin-top:24px">Left side of each comparison: the real 0.10 test build with sample data. Right side: drawn in HTML from the proposed tokens, so the built app may differ by a few pixels. Audit method: unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.</p>
+</div></section>
+
+<section class="band" id="built" style="padding-top:0"><div class="wrap">
+  <h2>Built in 0.11.0</h2>
+  <p class="lede">Your decisions, 9 Dec 2026: the blue to amber switch track, Instrument Serif bundled, every page in one release. Released as 0.11.0 the same day after 28 test suites and the AA contrast check passed in both themes. The recording pill and the meeting prompt are unchanged.</p>
+  <p class="fine">Real screenshots of the test build with sample data. The theme buttons at the top of the page switch these too.</p>
+  <div class="ba"><h3>Dictation</h3><div class="pr"><figure><img loading="lazy" data-p="dictation" data-w="before" src="before/dark-dictation.jpg" alt="Dictation in 0.10.1"><figcaption>0.10.1</figcaption></figure><figure><img loading="lazy" data-p="dictation" data-w="after" src="after/dark-dictation.jpg" alt="Dictation in 0.11.0"><figcaption>0.11.0</figcaption></figure></div></div>
+  <div class="ba"><h3>History</h3><div class="pr"><figure><img loading="lazy" data-p="history" data-w="before" src="before/dark-history.jpg" alt="History in 0.10.1"><figcaption>0.10.1</figcaption></figure><figure><img loading="lazy" data-p="history" data-w="after" src="after/dark-history.jpg" alt="History in 0.11.0"><figcaption>0.11.0</figcaption></figure></div></div>
+  <div class="ba"><h3>Insights</h3><div class="pr"><figure><img loading="lazy" data-p="insights" data-w="before" src="before/dark-insights.jpg" alt="Insights in 0.10.1"><figcaption>0.10.1</figcaption></figure><figure><img loading="lazy" data-p="insights" data-w="after" src="after/dark-insights.jpg" alt="Insights in 0.11.0"><figcaption>0.11.0</figcaption></figure></div></div>
+  <div class="ba"><h3>Settings, General</h3><div class="pr"><figure><img loading="lazy" data-p="settings-general" data-w="before" src="before/dark-settings-general.jpg" alt="Settings, General in 0.10.1"><figcaption>0.10.1</figcaption></figure><figure><img loading="lazy" data-p="settings-general" data-w="after" src="after/dark-settings-general.jpg" alt="Settings, General in 0.11.0"><figcaption>0.11.0</figcaption></figure></div></div>
+  <div class="pr">
+  <figure><img loading="lazy" data-p="dictionary" data-w="after" src="after/dark-dictionary.jpg" alt="Dictionary in 0.11.0"><figcaption>Dictionary, 0.11.0</figcaption></figure>
+  <figure><img loading="lazy" data-p="style" data-w="after" src="after/dark-style.jpg" alt="Style in 0.11.0"><figcaption>Style, 0.11.0</figcaption></figure>
+  </div>
+</div></section>
+<style>
+.ba{margin:28px 0 0}.ba h3{margin-bottom:12px}
+.pr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.pr figure{margin:0}.pr img{width:100%;height:auto;display:block;border-radius:12px;border:1px solid var(--line)}
+.pr figcaption{font-size:13px;color:var(--sub);margin-top:6px}
+#built>.wrap>.pr{margin-top:28px}
+</style>
+
+<script>
+{
+const ic=n=>`<svg class="i"><use href="#${n}"/></svg>`;
+const env=[.18,.3,.22,.42,.62,.5,.8,.95,.7,1,.82,.6,.88,.72,.5,.66,.4,.55,.3,.38,.2,.26,.14];
+const wave=(h,w,g,scale=1)=>`<div class="wave" style="gap:${g}px">${env.map(v=>`<i style="width:${w}px;height:${Math.max(w,Math.round(v*h*scale))}px;background-size:100% ${h}px"></i>`).join('')}</div>`;
+const raw=[560,570,120,140,170,700,300,0,295,0,0,0,0,250,0,0,115,35,240,175,0,190,0,0,65,35,210,190,500,430];
+const sum=raw.reduce((a,b)=>a+b,0),days=raw.map(v=>Math.round(v*11620/sum)),mx=Math.max(...days),avg=11620/30;
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const heat=Array.from({length:126},()=>{const r=rnd();return r<.39?0:r<.6?1:r<.78?2:r<.92?3:4});
+const meter=a=>{const m=Math.max(...a);return `<div class="mtr">${a.map(v=>`<i style="height:${v?Math.max(12,v/m*100):8}%;${v?'':'opacity:.3'}"></i>`).join('')}</div>`};
+const vs=()=>`<div class="vs">Speaking<em></em><b>143</b></div><div class="vs">Typing<em class="g" style="width:28%"></em><b>40</b></div>`;
+const NAV=[['mic','Dictation'],['users','EsyMeet'],['chart','Insights'],'Your words',['clock','History'],['book','Dictionary'],['list','Snippets'],['pen','Style'],['file','Scratchpad']];
+const side=a=>`<aside class="sb"><div class="logo">EsyType.</div>${NAV.map(n=>typeof n==='string'?`<div class="grp">${n}</div>`:`<div class="ni${n[1]===a?' on':''}">${ic(n[0])}${n[1]}</div>`).join('')}<div class="sbf"><div class="ni">${ic('help')}Help &amp; contact</div><div class="ni">${ic('gear')}Settings</div><div class="mdl"><span class="dot"></span><b>Local</b>· Base · 4 threads</div></div></aside>`;
+const shell=(a,main,extra='')=>`<div class="wl"></div><div class="tn"></div><div class="tb"><span class="ico">${wave(12,1,1,.85)}</span>EsyType<div class="wc"><span>${ic('min')}</span><span>${ic('max')}</span><span>${ic('x')}</span></div></div>${side(a)}<main class="mn">${main}</main>${extra}`;
+const DICT=[['17:08','Hi Sam, thanks for sending the Q3 figures. I\'ll review them this afternoon and come back to you by Friday.','Outlook','O','20 words · 8 s spoken · Clean, Professional'],['16:26','Running five minutes late, start without me','Slack','S','7 words · 3 s spoken · Clean, Casual'],['15:44','The new design brings Insights, a frosted recording pill and push to talk on a single key.','Word','W','16 words · 6 s spoken · Clean, Professional'],['14:56','Summarise this article in three bullet points and suggest a title.','Chrome','C','11 words · 4 s spoken · Clean'],['11:20','Can we move the design review to Thursday at ten?','Outlook','O','10 words · 4 s spoken · Clean, Professional']];
+const home=()=>shell('Dictation',`
+<div class="ph"><h1>Dictation</h1><span class="d">Wednesday 9 December</span></div>
+<div class="note gl"><span class="rd"></span>A shortcut could not be registered. Another app may be using it.<span class="btn">Change shortcuts</span></div>
+<div class="hero">
+ <div class="stg"><div><h2>Your voice, typed anywhere</h2><p>Hold <kbd>Ctrl</kbd><kbd>Space</kbd> in any app and speak. <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Space</kbd> starts and stops, <kbd>Esc</kbd> cancels. Everything stays on this PC.</p><span class="btn">Set your style</span></div>${wave(132,5,4)}</div>
+ <div class="sts gl"><div class="sx"><div class="fg"><b>48,881</b><span>words in total</span></div>${meter(weeks)}</div><div class="sx"><div class="fg"><b>143</b><span>words per minute</span></div>${vs()}</div><div class="sx"><div class="fg"><b>7</b><span>day streak</span></div><div class="stk">${[0,1,2,3,4,5,6].map(i=>`<i style="background-position:${i/6*100}% 0"></i>`).join('')}</div></div><div class="kv">Dictionary words<b>5</b></div><div class="kv">Snippets<b>3</b></div></div>
+</div>
+<div class="lh">Today<span class="ib">${ic('search')}</span></div>
+<div class="gl">${DICT.map(d=>`<div class="row"><span class="tm">${d[0]}</span><span class="tx">${d[1]}</span><span class="ap">${d[2]}</span></div>`).join('')}</div>`);
+const YDAY=[['18:40','Please send me the final slides before the call tomorrow morning.','Outlook','O','11 words · 4 s spoken · Clean, Professional'],['09:12','fn parse config returns result of settings','VS Code','V','7 words · 3 s spoken · Verbatim']];
+const hrs=a=>`<div class="gl">${a.map(d=>`<div class="hr"><div><div class="tm">${d[0]}</div><div class="at">${d[3]}</div></div><div><div class="tx">${d[1]}</div><div class="mt">${d[2]} · ${d[4]}</div></div></div>`).join('')}</div>`;
+const history=()=>shell('History',`
+<div class="ph"><h1>History</h1><span class="d">7 dictations, 99 words</span><div class="act"><span class="btn">Export ${ic('down')}</span><span class="btn q">Delete all</span></div></div>
+<div class="stg hs"><div><h2>Everything you’ve said, kept on this PC</h2><p>Stored only here, for as long as you choose. Audio is never saved.</p><span class="kp">Keep history<span class="tg"></span><a>Privacy settings</a></span></div>${wave(118,5,4)}</div>
+<div class="srch">${ic('search')}Search</div>
+<div class="flt"><span class="seg"><span class="on">All</span><span>Today</span><span>This week</span></span><span class="vl"></span>${['Outlook','Word','VS Code','Chrome','Slack'].map(a=>`<span class="chip">${a}</span>`).join('')}</div>
+<div class="dh">Today<span>4</span></div>
+${hrs(DICT.slice(0,4))}<div class="dh" style="margin-top:24px">Yesterday<span>2</span></div>${hrs(YDAY)}`);
+const weeks=Array.from({length:18},(_,w)=>heat.slice(w*7,w*7+7).reduce((a,b)=>a+b,0));
+const insights=()=>shell('Insights',`
+<div class="ph"><h1>Insights</h1></div>
+<p class="sub">Worked out on this PC. They stay even when History is off or trimmed.</p>
+<div class="gl strip">
+ <div class="st"><b>48,881</b>${meter(weeks)}<div class="l">Words dictated</div><div class="c">since 12 August</div></div>
+ <div class="st"><b>143</b><div class="two"><em class="w" style="flex:143"></em><em style="flex:40"></em></div><div class="l">Words per minute</div><div class="c">speaking, not typing</div></div>
+ <div class="st"><b>13 h 39 min</b><div class="two"><em class="w" style="flex:819"></em><em style="flex:342"></em></div><div class="l">Time saved</div><div class="c">at 40 wpm typing <u>How?</u></div></div>
+ <div class="st"><b>0</b><div class="track0"></div><div class="l">Meetings transcribed</div><div class="c">comes with EsyMeet</div></div>
+</div>
+<div class="gl cc">
+ <div class="cch"><div><b>Words per day</b><span>11,620 words in 30 days</span></div><span class="seg"><span>7 days</span><span class="on">30 days</span><span>90 days</span></span></div>
+ <div class="bars">${days.map((v,i)=>`<i class="${i===29?'now':''}" style="height:${v?Math.max(3,v/mx*100):0}%"></i>`).join('')}<div class="avg" style="bottom:${avg/mx*100}%"><span>Average ${Math.round(avg)}</span></div></div>
+ <div class="xl"><span>10 Nov</span><span>15 Nov</span><span>20 Nov</span><span>25 Nov</span><span>30 Nov</span><span>5 Dec</span><span>Today</span></div>
+</div>
+<div class="bot">
+ <div class="gl cc" style="margin-top:0"><div class="cch"><div><b>Activity</b><span>77 active days in 18 weeks</span></div></div><div class="hm">${heat.map(o=>`<i class="l${o}"></i>`).join('')}</div><div class="hml">Fewer<i style="background:var(--h1)"></i><i style="background:var(--h2)"></i><i style="background:var(--h3)"></i><i style="background:var(--h4)"></i>More</div></div>
+ <div class="gl cc" style="margin-top:0"><div class="cch"><div><b>This week</b><span>2,529 words</span></div></div><div class="wk">${[['Mon',812],['Tue',1062],['Wed',655]].map(d=>`<div>${d[0]}<em style="width:${d[1]/1062*100}%"></em><b>${d[1].toLocaleString('en-GB')}</b></div>`).join('')}</div></div>
+</div>`);
+const SET=['General','Shortcuts','Recording','Speech','Models','Meetings','History & privacy','Permissions'];
+const settings=()=>shell('History',history().split('<main class="mn">')[1].split('</main>')[0],`<div class="scm"></div>
+<div class="pn"><div class="pnv"><div class="grp">Settings</div>${SET.map((s,i)=>`<div class="ni${i?'':' on'}">${s.replace('&','&amp;')}</div>`).join('')}<hr><div class="ni">Help &amp; contact</div><div class="ni">About</div><div class="ver">EsyType 0.10.1<br><span style="display:inline-flex;gap:6px;align-items:center">${ic('lock')}On this PC</span></div></div>
+<div class="pnc"><h1>General</h1>
+ <div class="gl sec"><div class="sl">Appearance</div><span class="seg"><span>${ic('mon')}Follow Windows</span><span class="on od">${ic('moon')}Dark</span><span class="on ol">${ic('sun')}Light</span></span>
+ <p class="hlp">Follow Windows switches with your Windows light or dark mode. Frosted glass appears while Windows Transparency effects are on (Settings, Personalisation, Colours).</p>
+ <div class="srow">Pill and prompt glass<span>75%, recommended</span></div><div class="trk"></div><div class="rcm">Recommended</div>
+ <div class="pv"><div></div><div></div><div class="pl a"><span class="rd"></span>${wave(26,2,2,.95)}Listening</div><div class="pl b">Meeting detected · Teams<span class="w">Start transcription</span><span class="n">Not now</span></div></div>
+ <div class="unc">Pill and meeting prompt shown as they are today: unchanged</div></div>
+ <div class="gl sec"><div class="sl">About you</div><div style="font-size:13px;color:var(--t2)">Your name</div><div class="fld">Alex Morgan</div></div>
+</div></div>`);
+const SCREENS=[
+ {id:'dictation',name:'Dictation',img:'dictation',draw:home,ch:[['Welcome back, Alex','Page name and today\'s date'],['Purple nebula behind the hero','A dark stage with the wave and a soft blue and amber light'],['Neon violet border on the selected item','Liquid Glass row, icon lit in the wave'],['48.9K in a serif, 143 in another','48,881 in one face with tabular figures'],['Red-bordered warning banner','Glass row with a small red dot'],['Glowing green status pill','The same pill, refined: glass, soft green dot'],['Italic emphasis on "anywhere."','One italic title, no split emphasis'],['YOUR WORDS, TODAY in capitals','Your words, Today'],['Times beside text with no app','App name at the end of each row']]},
+ {id:'history',name:'History',img:'history',draw:history,ch:[['Purple hero with a toggle in its corner','Wave stage with the switch in a glass capsule'],['Violet switch','Glass knob on a blue to amber track'],['Count chips: 7 dictations, 99 words','Plain text beside the title'],['CSV, JSON and Delete all as three pills','One Export menu, Delete all as quiet red text'],['OUTLOOK, WINWORD, chrome as filters','Outlook, Word, Chrome'],['Violet letter badges','Neutral app tiles'],['Search your dictations','Search']]},
+ {id:'insights',name:'Insights',img:'insights',draw:insights,ch:[['Four equal cards with capital labels','One stat strip, sentence-case labels'],['Thirty bright violet bars','Bars in blue and amber, today lit brightest'],['Four bare figures','Each figure with a small meter in the wave colours'],['avg 387 pill over the bars','Average 387 in the margin'],['Violet heatmap','Blue for light days, amber for the busiest'],['A second bar chart for This week','A short ranked list of days'],['— for meetings','0, with what it comes with']]},
+ {id:'settings',name:'Settings',img:'settings-general',draw:settings,ch:[['SETTINGS, APPEARANCE, YOUR NAME in capitals','Sentence case'],['Violet outline on General','Liquid Glass row'],['Violet slider fill','Blue to amber fill, glass capsule thumb'],['Flat theme switch','Liquid Glass segmented control with icons'],['Solid white panel','Frosted glass panel over the page'],['Pill and meeting prompt','Unchanged']]}
+];
+const AUDIT=[['Neon violet border and fill on the selected item','Sidebar, Settings','Grey surface step with a hairline'],['Purple gradient wash behind hero cards','Dictation, History','Dark stage with the wave; its blue and amber as soft light'],['Violet on bars, heatmap, chips, switches, links, badges','Every page','Wave blue and amber on what is on or counted; chrome black and white'],['Greeting headline "Welcome back, Alex"','Dictation','Page name and date'],['Capital labels with wide tracking','Sidebar, lists, Insights, Settings','Sentence case'],['Italic emphasis words inside titles','Dictation, History','One italic serif title, the website\'s style'],['Three type families: Georgia, Cambria, bold Segoe','Everywhere','Instrument Serif titles, Segoe UI Variable text'],['Two number formats: 48.9K and 48,881','Dictation, Insights','48,881 everywhere, tabular figures'],['Every control a full pill','Search, chips, buttons, segments, status','Capsules only for glass switches, segments and status; buttons 10, cards 20'],['Four identical stat cards','Insights','One stat strip with hairlines'],['All chart bars one bright colour; two charts of one kind','Insights','Neutral bars, today highlighted; This week as a list'],['Raw program names as filters','History','Friendly app names'],['Glowing green status pill','Sidebar','Glass capsule, soft green dot'],['Three equal actions incl. Delete all','History','Export menu, quiet Delete all'],['Count pills and stat chips','History, lists','Plain muted numbers'],['Loose, uneven sidebar rhythm','Sidebar','36 px rows, 2 px apart, 24 above and 8 below labels'],['Heavy red-bordered banner','Dictation','Glass row with a red dot']];
+const SW=[['Window','Mica + #0e0e10 at 84%','#151517','rgba(244,244,246,.9)','Mica + #f4f4f6 at 82%'],['Glass card','White 4.5% + hairline','rgba(255,255,255,.07)','rgba(255,255,255,.85)','White 72% + soft shadow'],['Hairline','White 9%','rgba(255,255,255,.14)','rgba(0,0,0,.1)','Black 8%'],['Text','#f5f5f7','#f5f5f7','#1d1d1f','#1d1d1f'],['Secondary','64%','rgba(235,235,245,.64)','rgba(60,60,67,.72)','72%'],['Muted','40%','rgba(235,235,245,.4)','rgba(60,60,67,.5)','50%'],['Primary button','White, black text','#f5f5f7','#1d1d1f','Black, white text'],['Error','#ff6961','#ff6961','#d70015','#d70015'],['Wave blue','#27669a','#27669a','#27669a','#27669a'],['Wave amber','#dfa164 · text #c98a45 in light','#dfa164','#c98a45','#dfa164 · #c98a45 on light'],['Liquid Glass','White 7.5%, blur 24, top rim 26%','rgba(255,255,255,.12)','rgba(255,255,255,.8)','White 58%, blur 24, white rim']];
+document.getElementById('audit').innerHTML=AUDIT.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+const sw=d=>SW.map(s=>`<div class="sw"><b style="background:${d?s[2]:s[3]}"></b><span>${s[0]}</span><code>${d?s[1]:s[4]}</code></div>`).join('')+`<div class="sw"><b style="background:var(--wave)"></b><span>Wave</span><code>#dfa164 · #fff · #27669a</code></div>`;
+document.getElementById('swD').innerHTML=sw(1);document.getElementById('swL').innerHTML=sw(0);
+document.getElementById('bigwave').outerHTML=wave(150,6,5);
+const kit=lt=>`<div class="app${lt?' lt':''}"><div class="wl"></div><div class="tn"></div>
+<div class="row2"><span class="tg"></span><span class="tg off"></span><span class="seg"><span>${ic('mon')}Follow Windows</span><span${lt?'':' class="on"'}>${ic('moon')}Dark</span><span${lt?' class="on"':''}>${ic('sun')}Light</span></span></div>
+<div><div class="srow">Pill and prompt glass<span>75%, recommended</span></div><div class="trk"></div></div>
+<div class="row2"><span class="btn">Export ${ic('down')}</span><span class="chip on">All</span><span class="chip">Outlook</span><span class="mdl" style="margin:0"><span class="dot"></span><b>Local</b>· Base · 4 threads</span></div>
+<div class="cap">${lt?'Light':'Dark'}: switch on and off, theme, slider, button, chips, model status</div></div>`;
+document.getElementById('kit').innerHTML=kit(0)+kit(1);
+let theme='dark';
+const host=document.getElementById('screens');
+host.innerHTML=SCREENS.map(s=>`<div class="scr" id="${s.id}"><div class="scrh"><h2>${s.name}</h2><div class="sg" role="group" aria-label="${s.name} view"><button data-v="100" aria-pressed="false">Today</button><button data-v="50" aria-pressed="true">Both</button><button data-v="0" aria-pressed="false">Proposed</button></div></div>
+<div class="cmp"><img alt="${s.name} page in EsyType today" src="before/dark-${s.img}.jpg"><div class="aft"><div class="sc"><div class="app">${s.draw()}</div></div></div><input type="range" min="0" max="100" value="50" aria-label="Compare ${s.name}: drag left for the proposal, right for today"><div class="div"></div><span class="tag l">Today</span><span class="tag r">Proposed</span></div>
+<div class="chg">${s.ch.map(c=>`<div><s>${c[0]}</s><i>→</i><span>${c[1]}</span></div>`).join('')}</div></div>`).join('');
+const fit=new ResizeObserver(es=>{for(const e of es)e.target.style.setProperty('--s',e.contentRect.width/1200)});
+document.querySelectorAll('.scr').forEach((el,k)=>{
+ const c=el.querySelector('.cmp'),r=c.querySelector('input'),bs=el.querySelectorAll('.scrh button');
+ fit.observe(c);
+ const tl=c.querySelector('.tag.l'),tr=c.querySelector('.tag.r');
+ const set=v=>{r.value=v;c.style.setProperty('--x',v+'%');tl.hidden=v<=2;tr.hidden=v>=98;bs.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v==v)))};
+ r.addEventListener('input',()=>set(r.value));
+ bs.forEach(b=>b.addEventListener('click',()=>set(b.dataset.v)));
+});
+const setTheme=t=>{theme=t;document.getElementById('thDark').setAttribute('aria-pressed',String(t==='dark'));document.getElementById('thLight').setAttribute('aria-pressed',String(t==='light'));
+ SCREENS.forEach(s=>{const el=document.getElementById(s.id);el.querySelector('img').src=`before/${t}-${s.img}.jpg`;el.querySelector('.app').classList.toggle('lt',t==='light')});document.querySelectorAll('#built img').forEach(i=>i.src=`${i.dataset.w}/${t}-${i.dataset.p}.jpg`)};
+document.getElementById('thDark').addEventListener('click',()=>setTheme('dark'));
+document.getElementById('thLight').addEventListener('click',()=>setTheme('light'));
+if(location.hash==='#proposed')document.querySelectorAll('.scrh button[data-v="0"]').forEach(b=>b.click());
+if(location.hash==='#proposed-light'){setTheme('light');document.querySelectorAll('.scrh button[data-v="0"]').forEach(b=>b.click())}
+}
+</script>
+</body>
+</html>

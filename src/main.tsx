@@ -48,6 +48,9 @@ function Sidebar({ page, setPage, status, engine, openSettings }: { page: Page; 
   const model = status.models.find((m) => m.model.id === status.loaded)?.model.name ?? status.loaded;
   return (
     <aside className="side">
+      {/* the selected page's icon is drawn in the wave's amber and blue (styles.css) */}
+      <svg className="sr-only" width="0" height="0" aria-hidden="true" focusable="false"><defs><linearGradient id="et-wave-ink" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" style={{ stopColor: "var(--et-ink-top)" }} /><stop offset="0.5" style={{ stopColor: "var(--et-ink-mid)" }} /><stop offset="1" style={{ stopColor: "var(--et-ink-bottom)" }} /></linearGradient></defs></svg>
       <span className="wordmark side-label">EsyType.</span>
       <nav ref={nav} className="side-nav" aria-label="Sections" onKeyDown={arrows}>
         {PAGES.filter((p) => !p.words).map(item)}

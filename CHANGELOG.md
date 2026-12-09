@@ -2,6 +2,24 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.11.0 (2026-12-09)
+
+A new look, approved by the owner on 9 Dec 2026. The design review, with before and after screenshots, is in [`docs/design/unslop-2026-12-09`](docs/design/unslop-2026-12-09). The recording pill and the meeting prompt are unchanged.
+
+- **Installed on the owner's PC** over 0.10.1 after a checked backup (`D:\EsyAI\EsyType\backups\before-0.11.0 2026-12-09 2014`, identical to the data folder). Database v12 intact: integrity ok, 42 dictations and 2 meetings kept. Settings are byte-for-byte unchanged, and start with Windows is kept. The release program needs no Visual C++ runtime DLL.
+- **Download:** `download/EsyType_0.11.0_x64-setup.exe`, SHA-256 `8845412acc8c83e476795e2559f9a89e90ee9863701eedbf72bae11fc421e128`. `download/latest.json` says 0.11.0. Also the GitHub release [v0.11.0](https://github.com/JoswinLynel/EsyType/releases/tag/v0.11.0).
+- **Tests:** 28 suites pass, including the AA contrast check for every text in both themes (67 of 67). The Word and Chrome typing suites were not rerun, because typing is unchanged.
+
+- **Black and white, lit by the wave.** Violet is gone from the app. Buttons, menus and text are black and white like esyai.co.uk; the wave's blue and amber mark what is on or counted: switches, sliders, the selected page's icon, the Insights chart, the activity grid and new small meters beside your numbers.
+- **Liquid Glass controls**, after iOS 26: switches with a glass capsule knob on a blue-to-amber track, glass segmented controls (Theme, ranges), a glass slider thumb, glass buttons, cards and the selected sidebar row.
+- **Titles in Instrument Serif italic**, the website's display face, bundled with the app (SIL Open Font License, `src/fonts/OFL.txt`; listed in About, Acknowledgements). Everything else stays Segoe UI, in sentence case: no more capital-letter labels.
+- **Dictation** opens with its name and the date instead of "Welcome back". Numbers are written in full (48,881, not 48.9K) with a weekly meter, speaking against typing speed, and the streak.
+- **History** shows programs by their everyday names (Word, not WINWORD), keeps its wave card, and the search field says just "Search".
+- **Insights**: one strip of four figures, each with a meter; bars in blue and amber with today brightest; "Average" written out.
+- **Sidebar** 240 px; the engine status is the same capsule, refined. Delete all is quiet red text. Focus rings are the wave's blue.
+- Segmented buttons are 32 px tall, the polish suite's minimum target.
+- Suites updated for the new wording and layout: home, navigation, settings-recovery, insights, theme and history-ui.
+
 ## 0.10.1 (2026-12-09)
 
 75% is now the recommended glass for the pill and the meeting prompt.

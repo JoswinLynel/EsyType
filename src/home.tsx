@@ -6,13 +6,12 @@ import { listen } from "@tauri-apps/api/event";
 import type { Settings, Status } from "./settings";
 import type { Entry } from "./history";
 import { PageTop } from "./hero";
+import { Meter, Split, weekly } from "./insights";
 import { Banner, Icon, remember, remembered, Switch, toastError } from "./ui";
 
 type Usage = { words: number; audio_ms: number; dictations: number; since: string | null; streak: number; dictionary: number; snippets: number };
 type Go = "insights" | "history" | "dictionary" | "style";
 
-/** 12,400 -> "12.4K"; 950 -> "950". */
-export const short = (n: number) => n < 1000 ? String(n) : n < 1_000_000 ? `${+(n / 1000).toFixed(1)}K` : `${+(n / 1_000_000).toFixed(1)}M`;
 /** Speaking speed, from words and seconds of speech; null until there is speech to measure. */
 export const wpm = (words: number, audio_ms: number) => audio_ms >= 1000 ? Math.round(words / (audio_ms / 60000)) : null;
 
@@ -27,8 +26,8 @@ function dayLabel(ms: number) {
 
 export function Home({ status, engine, openSettings, go }: { status: Status; engine: string; openSettings: (at?: "privacy" | "shortcuts" | "models" | "permissions") => void; go: (p: Go) => void }) {
   const s = status.settings;
-  const first = s.user_name.trim().split(/\s+/)[0];
   const [usage, setUsage] = useState<Usage | null>(null);
+  const [weeks, setWeeks] = useState<number[]>([]);
   const [recent, setRecent] = useState<Entry[] | null>(null);
   const [mic, setMic] = useState<boolean | null>(null);
   // A newer EsyType on GitHub (update check, 6 Dec 2026); "Not now" hides it until the next version.
@@ -43,6 +42,7 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
 
   const load = useCallback(() => {
     invoke<Usage>("usage_summary").then(setUsage).catch(() => setUsage(null));
+    invoke<Parameters<typeof weekly>[0]>("insights_data").then((d) => setWeeks(weekly(d))).catch(() => setWeeks([]));
     if (s.history_enabled) invoke<{ items: Entry[] }>("history_list", { query: "", offset: 0 }).then((r) => setRecent(r.items.slice(0, 40))).catch(() => setRecent([]));
     else setRecent([]);
   }, [s.history_enabled]);
@@ -70,7 +70,7 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
 
   return (
     <div className="home">
-      <h1 className="welcome">{first ? `Welcome back, ${first}` : "Welcome back"}</h1>
+      <header className="page-head title-row dated"><h1 className="display">Dictation</h1><span className="title-date">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</span></header>
       {!status.shortcuts_ok && <Banner tone="red" action={<button className="btn sm" onClick={() => openSettings("shortcuts")}>Change shortcuts</button>}>A shortcut could not be registered; another app may be using it.</Banner>}
       {engine === "error" && <Banner tone="red" action={<button className="btn sm" onClick={() => openSettings("models")}>Speech model settings</button>}>The speech model could not be loaded, so dictation is not available.</Banner>}
       {update && update !== skipped && <Banner tone="info" action={<span className="row">
@@ -96,9 +96,12 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
           actions: <button className="hero-btn" onClick={() => go("style")}>Set your style</button> }} />
         <section className="numbers" aria-label="Your numbers">
           <button className="numbers-stats" onClick={() => go("insights")} title="Open Insights">
-            <span className="stat"><b>{usage ? short(usage.words) : "—"}</b> total words</span>
-            <span className="stat"><b>{speed ?? "—"}</b> wpm</span>
+            <span className="stat"><b>{usage ? usage.words.toLocaleString() : "—"}</b> words in total</span>
+            <Meter values={weeks} />
+            <span className="stat"><b>{speed ?? "—"}</b> words per minute</span>
+            <Split a={speed ?? 0} b={speed === null ? 1 : Math.min(150, Math.max(10, s.typing_wpm || 40))} />
             <span className="stat"><b>{usage ? usage.streak : "—"}</b> day streak</span>
+            <span className="streak" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <i key={i} className={usage && i < usage.streak ? "on" : undefined} />)}</span>
           </button>
           <button className="numbers-words" onClick={() => go("dictionary")} title="Open Dictionary">
             <span className="numbers-title">Your words</span>

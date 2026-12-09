@@ -38,14 +38,14 @@ try {
   Launch; Quit   # the first start creates the database
   python -I $seed many $db; python -I $seed usage $db
   Launch
-  for ($k = 0; $k -lt 20 -and -not ((Texts) -match '12\.4K'); $k++) { Start-Sleep -Milliseconds 250 }   # the numbers arrive after the page
+  for ($k = 0; $k -lt 20 -and -not ((Texts) -match '12,400'); $k++) { Start-Sleep -Milliseconds 250 }   # the numbers arrive after the page
   $t = Texts
-  Check 'Greeting without a name: "Welcome back"' ([bool](Find-El $root 'Welcome back' $CT::Text)) ''
-  Check 'Numbers: 12.4K total words, 124 wpm, 3 day streak' ($t -match '12\.4K' -and $t -match 'total words' -and $t -match '\b124\b' -and $t -match '\b3\b' -and $t -match 'day streak') ''
+  Check 'Title: Dictation and the date, no greeting' ($t -match "$((Get-Date).DayOfWeek)" -and -not ($t -match 'Welcome back')) ''
+  Check 'Numbers: 12,400 words in total, 124 words per minute, 3 day streak' ($t -match '12,400' -and $t -match 'words in total' -and $t -match '\b124\b' -and $t -match 'words per minute' -and $t -match '\b3\b' -and $t -match 'day streak') ''
   Check 'Your words: 3 in your dictionary, 3 snippets' ($t -match '3 in your dictionary . 3 snippets') ''
   Check 'Recent dictations under Today, newest first' ($t -match 'Today' -and $t.IndexOf('First dictation here.') -ge 0 -and $t.IndexOf('First dictation here.') -lt $t.IndexOf('Third dictation here.')) ''
   Check 'No microphone card while Windows allows the microphone' (-not ($t -match 'EsyType needs your permission')) ''
-  Invoke-El (Find-El $root '*total words*' $CT::Button -Like); Start-Sleep 1
+  Invoke-El (Find-El $root '*words in total*' $CT::Button -Like); Start-Sleep 1
   Check 'The numbers open Insights' ([bool](Find-El $root 'Insights' $CT::Text -Tries 5)) ''
   Invoke-El (Find-El $root 'Dictation' $CT::Button); Start-Sleep 1
   Invoke-El (Find-El $root 'Set your style' $CT::Button); Start-Sleep 1
@@ -57,7 +57,7 @@ try {
   Set-Val $name 'Priya Sharma'; (Find-El $root 'Follow Windows').SetFocus(); Start-Sleep 1
   $saved = (Get-Content $file -Raw | ConvertFrom-Json).user_name
   Go 'Dictation'
-  Check 'Your name saved; greeting uses its first word' ($saved -eq 'Priya Sharma' -and [bool](Find-El $root 'Welcome back, Priya' $CT::Text -Tries 5)) "saved '$saved'"
+  Check 'Your name saved' ($saved -eq 'Priya Sharma') "saved '$saved'"
 
   # History off: the dictation is counted in the totals, no text is kept
   Quit

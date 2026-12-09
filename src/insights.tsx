@@ -40,10 +40,26 @@ function useCountUp(target: number) {
   return v;
 }
 
-function Tile({ value, label, note, children }: { value: string; label: string; note: string; children?: React.ReactNode }) {
+/** Small meters in the wave's blue and amber (owner, 9 Dec 2026), also on Dictation. Decorative: the figures say it. */
+export function Meter({ values }: { values: number[] }) {
+  const top = Math.max(1, ...values);
+  return <div className="mtr" aria-hidden="true">{values.map((v, i) => <i key={i} className={v ? undefined : "zero"} style={{ height: `${v ? Math.max(14, (v / top) * 100) : 10}%` }} />)}</div>;
+}
+/** Two bars side by side in proportion: the wave-coloured one first. */
+export function Split({ a, b }: { a: number; b: number }) {
+  return <div className="split" aria-hidden="true"><i style={{ flex: Math.max(0, a) }} /><i style={{ flex: Math.max(0, b) }} /></div>;
+}
+/** Words a week for the last 18 weeks, oldest first. */
+export function weekly(d: { days: Day[]; week_start: string }) {
+  const start = parse(d.week_start), byDay = new Map(d.days.map((x) => [x.day, x.words]));
+  return Array.from({ length: 18 }, (_, w) => Array.from({ length: 7 }, (_, i) => byDay.get(key(add(start, (w - 17) * 7 + i))) ?? 0).reduce((a, b) => a + b, 0));
+}
+
+function Tile({ value, label, note, meter, children }: { value: string; label: string; note: string; meter?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="tile">
       <span className="tile-number">{value}</span>
+      {meter}
       <span className="tile-label">{label}</span>
       <span className="tile-note">{note}{children}</span>
     </div>
@@ -103,12 +119,12 @@ export function InsightsPage({ settings, save }: { settings: Settings; save: (p:
   return (
     <div className="insights">
       <div className="tiles">
-        <Tile value={num(words)} label="Words dictated" note={u?.since ? `since ${dayMonth(parse(u.since))}` : "nothing yet"} />
-        <Tile value={speed === null ? "—" : num(rate)} label="Words per minute" note="speaking, not typing" />
-        <Tile value={saved ? duration(savedMs) : "—"} label="Time saved" note={`at ${typing} wpm typing `}>
+        <Tile value={num(words)} label="Words dictated" note={u?.since ? `since ${dayMonth(parse(u.since))}` : "nothing yet"} meter={<Meter values={weekly(data)} />} />
+        <Tile value={speed === null ? "—" : num(rate)} label="Words per minute" note="speaking, not typing" meter={<Split a={speed ?? 0} b={speed === null ? 1 : typing} />} />
+        <Tile value={saved ? duration(savedMs) : "—"} label="Time saved" note={`at ${typing} wpm typing `} meter={<Split a={saved?.saved ?? 0} b={u ? u.audio_ms + u.processing_ms : 1} />}>
           <button className="link-btn" aria-expanded={how} onClick={() => setHow(!how)}>How?</button>
         </Tile>
-        <Tile value="—" label="Meetings transcribed" note="comes with EsyMeet" />
+        <Tile value="—" label="Meetings transcribed" note="comes with EsyMeet" meter={<div className="split" aria-hidden="true" />} />
       </div>
       {how && u && saved && (
         <p className="small how" role="note">
@@ -125,8 +141,8 @@ export function InsightsPage({ settings, save }: { settings: Settings; save: (p:
         </div>
         <div className="bars" role="img" aria-label={`Words per day for the last ${range} days: ${num(spanTotal)} in all, about ${num(avg)} a day.`}>
           <div className="bars-plot" key={range}>
-            {spanWords.map((w, i) => <span key={i} className="bar" style={{ height: `${(w / top) * 100}%` }} title={`${dayMonth(span[i])}: ${num(w)} words`} />)}
-            {avg > 0 && <span className="avg" style={{ bottom: `${(avg / top) * 100}%` }}><span className="avg-label">avg {num(avg)}</span></span>}
+            {spanWords.map((w, i) => <span key={i} className={"bar" + (i === range - 1 ? " now" : "")} style={{ height: `${(w / top) * 100}%` }} title={`${dayMonth(span[i])}: ${num(w)} words`} />)}
+            {avg > 0 && <span className="avg" style={{ bottom: `${(avg / top) * 100}%` }}><span className="avg-label">Average {num(avg)}</span></span>}
           </div>
           <div className="bars-axis" style={{ gridTemplateColumns: `repeat(${range}, minmax(0, 1fr))` }} aria-hidden="true">
             {span.map((d, i) => <span key={i}>{range === 7 ? weekday(d) : i % every === 0 ? dayMonth(d) : ""}</span>)}

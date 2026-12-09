@@ -58,6 +58,9 @@ const LABELS: Record<string, string> = {
   undo_shortcut: "Undo shortcut", paste_last_shortcut: "Paste last shortcut", undo_on_pill: "Undo on the pill", undo_never: "Programs without Undo", theme: "Theme", user_name: "Your name", glass_opacity: "Pill and prompt glass", typing_wpm: "Typing speed", max_record_minutes: "Maximum recording length", sound_start: "Start sound", sound_stop: "Stop sound", sound_volume: "Sound volume", language: "Language", translate: "Translate to English", ptt_key: "Push to talk on one key", double_tap: "Double-tap for hands-free", meet_detect: "Detect meetings", meet_off: "Meeting apps switched off", meet_you: "Your name in meeting transcripts", meet_others: "Name for the other people", meet_retention_days: "Keep meetings", meet_finish_ask: "Ask when a meeting seems finished", meet_finish_secs: "Stop automatically after", meet_quiet_mins: "Ask after nobody speaks for", update_check: "Check for updates",
 };
 
+/** Where the volume slider's wave fill ends (a 30 px thumb). */
+const volFill = (v: number) => `calc(${v / 100} * (100% - 30px) + 15px)`;
+
 export function SettingsProblem({ p, onDismiss }: { p: NonNullable<Status["settings_problem"]>; onDismiss: () => void }) {
   const what = p.reset.length
     ? <>Some settings could not be read and were reset to their defaults: {p.reset.map((k) => LABELS[k] ?? k).join(", ")}. Your other settings are kept.</>
@@ -405,7 +408,7 @@ function GlassSlider({ s, save }: { s: Settings; save: (p: Partial<Settings>) =>
     return () => clearTimeout(t);
   }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
   const glassOn = document.documentElement.dataset.glass !== "off";
-  const at = (x: number) => `calc(${(x - GLASS.min) / (GLASS.max - GLASS.min)} * (100% - 16px) + 8px)`; // the thumb's centre
+  const at = (x: number) => `calc(${(x - GLASS.min) / (GLASS.max - GLASS.min)} * (100% - 30px) + 15px)`; // the thumb's centre (a 30 px capsule)
   const bars = [6, 12, 20, 28, 18, 24, 30, 16, 22, 10, 26, 14, 8, 20, 12, 6];
   return (
     <div className="glass-field">
@@ -414,7 +417,7 @@ function GlassSlider({ s, save }: { s: Settings; save: (p: Partial<Settings>) =>
         <span className="small">{v}%{v === GLASS.recommended ? " · recommended" : ""}</span>
       </div>
       <div className="glass-range">
-        <input id="glass-opacity" type="range" min={GLASS.min} max={GLASS.max} step={1} value={v} onChange={(e) => setV(Number(e.target.value))}
+        <input id="glass-opacity" type="range" min={GLASS.min} max={GLASS.max} step={1} value={v} onChange={(e) => setV(Number(e.target.value))} style={{ ["--fill" as string]: at(v) }}
           aria-valuetext={`${v}%${v === GLASS.recommended ? ", recommended" : ""}`} />
         <span className="glass-mark" style={{ left: at(GLASS.recommended) }} aria-hidden="true">Recommended</span>
       </div>
@@ -741,6 +744,7 @@ export function SettingsPage({ section, status, save, refresh, progress, setProg
         <div className="switch-row">
           <span className="switch-title">Volume</span>
           <input type="range" min={0} max={100} step={5} aria-label="Sound volume" defaultValue={s.sound_volume} key={s.sound_volume} className="volume"
+            style={{ ["--fill" as string]: volFill(s.sound_volume) }} onInput={(e) => e.currentTarget.style.setProperty("--fill", volFill(Number(e.currentTarget.value)))}
             onPointerUp={(e) => { const v = Number((e.target as HTMLInputElement).value); save({ sound_volume: v }); invoke("preview_sound", { start: true, volume: v }).catch(() => {}); }}
             onKeyUp={(e) => { const v = Number((e.target as HTMLInputElement).value); save({ sound_volume: v }); }} />
         </div>
@@ -935,6 +939,7 @@ export function SettingsPage({ section, status, save, refresh, progress, setProg
             <li>whisper.cpp (through whisper-rs): MIT</li>
             <li>Whisper speech models by OpenAI: MIT</li>
             <li>React: MIT</li>
+            <li>Instrument Serif font: SIL Open Font License 1.1</li>
             <li>cpal (audio): Apache-2.0</li>
             <li>SQLite (through rusqlite): public domain; rusqlite: MIT</li>
             <li>windows-rs, serde, reqwest, arboard, sysinfo, sha2: MIT or Apache-2.0</li>

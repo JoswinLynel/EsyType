@@ -27,7 +27,7 @@ function Copies { @(Get-ChildItem $data -Filter 'settings.damaged-*.json') }
 function Launch { $script:app = Start-Process $Exe -PassThru -RedirectStandardError (Join-Path $Work 'recovery-trace.txt'); Start-Sleep 9; $script:root = Get-AppWindow $app.Id 'EsyType'; $script:h = [IntPtr]$root.Current.NativeWindowHandle }
 function Quit { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
 # The banner's sentence is split into several text pieces; join everything after its start.
-function BannerText { for ($k = 0; $k -lt 12; $k++) { $t = (Find-All $root $CT::Text | ForEach-Object { $_.Current.Name }) -join ' '; if ($t -match 'could not be read') { return $t }; if ($t -match 'Welcome back') { return }; Start-Sleep -Milliseconds 250 } }   # waits for the page   # the window's text, if the banner is there
+function BannerText { for ($k = 0; $k -lt 12; $k++) { $t = (Find-All $root $CT::Text | ForEach-Object { $_.Current.Name }) -join ' '; if ($t -match 'could not be read') { return $t }; if ($t -match 'Your voice') { return }; Start-Sleep -Milliseconds 250 } }   # waits for the page   # the window's text, if the banner is there
 
 try {
   # 1. One value of the wrong type

@@ -1,25 +1,33 @@
-/* Subset of docs/design/esytype-design-system.md. Brand fonts are not bundled; Georgia italic is the brand serif (owner, 22 Nov).
+/* Subset of docs/design/esytype-design-system.md. Instrument Serif italic, the esyai.co.uk display face, is bundled for titles
+   and the wordmark (owner, 9 Dec 2026; SIL OFL, src/fonts/OFL.txt), Georgia as the fallback.
    Themes (Milestone 6.1): light values first, dark under prefers-color-scheme. The window's theme setting drives that
    media query (WebView2 follows the window), so "system", "dark" and "light" need nothing else here. */
 :root {
   color-scheme: light;
-  --et-bg: #ffffff;                             /* canvas */
-  --et-sidebar: #f7f6fb;
+  --et-bg: #f4f4f6;                             /* canvas */
+  --et-sidebar: #f8f8fa;
   --et-surface: #ffffff;
-  --et-surface-raised: #f1eff7;
+  --et-surface-raised: #ececf0;
   --et-text-1: #15121c;
   --et-text-2: rgba(21, 18, 28, 0.82);
   --et-text-3: rgba(21, 18, 28, 0.7);
   --et-text-4: rgba(21, 18, 28, 0.64);          /* lighter than this fails AA on the cards, so the Mac's 56% ink is not used */
-  --et-accent: #6b3fd4;
-  --et-accent-text: #5a2fc2;
-  --et-accent-soft: rgba(107, 63, 212, 0.1);
+  /* Redesign (owner, 9 Dec 2026): no violet. Black and white chrome; the wave's blue and amber mark what is on or counted. */
+  --et-accent: #1d1d1f;                         /* primary buttons and focus: ink */
+  --et-accent-text: #27669a;                    /* links: the wave's blue */
+  --et-accent-soft: rgba(0, 0, 0, 0.06);        /* selection: a grey step */
+  --et-hz: linear-gradient(90deg, #27669a, #7fa6c9 48%, #d69a55);   /* switches, sliders, meters */
+  --et-ink-top: #b8702a; --et-ink-mid: #6f8fae; --et-ink-bottom: #27669a;   /* the selected icon */
+  --et-lg: rgba(255, 255, 255, 0.62);           /* Liquid Glass fill */
+  --et-rim: inset 0 1px 0 #ffffff, inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 6px 18px rgba(0, 0, 0, 0.06);
+  --et-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 45%);
+  --et-knob: linear-gradient(#ffffff, #eef0f3);
   --et-green: #166534;
   --et-amber: #8a5206;
-  --et-wave: linear-gradient(to top, #27669a, #5b4fb8 50%, #b06a1c);   /* the pill's blue and amber, deep enough for a light card */
+  --et-wave: linear-gradient(to top, #27669a, #9fbad3 45%, #e6c39a 58%, #c98a45);   /* the wave on a light card: no white middle */
   --et-red: #b91c1c;
   --et-red-fill: #b91c1c;                      /* behind white text */
-  --et-glass-1: rgba(255, 255, 255, 0.72);      /* glass-strong */
+  --et-glass-1: rgba(255, 255, 255, 0.62);      /* glass-strong */
   --et-glass-2: rgba(21, 18, 28, 0.06);
   --et-hover: rgba(21, 18, 28, 0.09);
   --et-border: rgba(21, 18, 28, 0.11);          /* hairline */
@@ -27,7 +35,7 @@
   --et-border-strong: rgba(21, 18, 28, 0.22);   /* hairline-strong */
   --et-divider: rgba(21, 18, 28, 0.09);
   --et-edge: rgba(255, 255, 255, 0.78);         /* glass-edge: the bright top edge of glass */
-  --et-side: #f7f6fb;
+  --et-side: #f8f8fa;
   --et-on-primary: #ffffff;
   --et-raised: #ffffff;                         /* dialogs, menus, the Settings panel */
   --et-toast: #ffffff;
@@ -37,12 +45,12 @@
   --et-shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.12);
   --et-shadow-panel: 0 16px 40px rgba(0, 0, 0, 0.35);
   /* The hero banner is dark in both themes. The wave keeps EsyType's own colours, as in the logo (owner, 24 Nov). */
-  --et-hero-0: #050507; --et-hero-1: #14102a; --et-hero-2: #2a1a3f;
+  --et-hero-0: #0b0b0c; --et-hero-1: #131315; --et-hero-2: #18181b;
   --et-mark-amber: #dfa164; --et-mark-mid: #ffffff; --et-mark-blue: #27669a;
-  --et-glow-history: #a78bfa; --et-glow-dictionary: #8350e8; --et-glow-scratchpad: #4ade80;
-  --et-heat-0: #e9e6f2; --et-heat-1: #cfc2f3; --et-heat-2: #a98ce9; --et-heat-3: #7f56dd; --et-heat-4: #5a2fc2;
-  --et-font-display: Georgia, "Times New Roman", serif;
-  --et-font-figures: Cambria, Georgia, serif;
+  --et-glow-history: #27669a; --et-glow-dictionary: #dfa164; --et-glow-scratchpad: #27669a;
+  --et-heat-0: #e6e6ea; --et-heat-1: #d4e2ee; --et-heat-2: #8fb3d1; --et-heat-3: #27669a; --et-heat-4: #c98a45;
+  --et-font-display: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --et-font-figures: var(--et-font-ui);
   --et-font-ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --et-font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
   --et-ease: cubic-bezier(0.4, 0, 0.2, 1);
@@ -58,15 +66,20 @@
     --et-text-2: rgba(255, 255, 255, 0.8);
     --et-text-3: rgba(255, 255, 255, 0.64);
     --et-text-4: rgba(255, 255, 255, 0.54);
-    --et-accent: #8350e8;
-    --et-accent-text: #a78bfa;
-    --et-accent-soft: rgba(131, 80, 232, 0.18);
+    --et-accent: #f5f5f7;
+    --et-accent-text: #8fb8dc;
+    --et-accent-soft: rgba(255, 255, 255, 0.09);
+    --et-hz: linear-gradient(90deg, #27669a, #6f9cc4 48%, #dfa164);
+    --et-ink-top: #dfa164; --et-ink-mid: #f5f5f7; --et-ink-bottom: #5b9bd0;
+    --et-lg: rgba(255, 255, 255, 0.065);
+    --et-rim: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 6px 18px rgba(0, 0, 0, 0.25);
+    --et-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 42%);
     --et-green: #4ade80;
     --et-amber: #f2b04a;
     --et-wave: linear-gradient(to top, #27669a, #ffffff 45%, #dfa164);   /* the pill's wave */
     --et-red: #f87171;
     --et-red-fill: #dc2626;
-    --et-glass-1: rgba(20, 20, 26, 0.7);
+    --et-glass-1: rgba(255, 255, 255, 0.065);
     --et-glass-2: rgba(255, 255, 255, 0.06);
     --et-hover: rgba(255, 255, 255, 0.1);
     --et-border: rgba(255, 255, 255, 0.1);
@@ -80,7 +93,7 @@
     --et-toast: #1b1b1f;
     --et-scrim: rgba(0, 0, 0, 0.6);
     --et-shadow: rgba(0, 0, 0, 0.5);
-    --et-heat-0: #1d1d22; --et-heat-1: #2f2550; --et-heat-2: #4b3488; --et-heat-3: #6b45c8; --et-heat-4: #a78bfa;
+    --et-heat-0: #1d1d22; --et-heat-1: #1f3d5e; --et-heat-2: #27669a; --et-heat-3: #7fa6c9; --et-heat-4: #dfa164;
   }
 }
 * { box-sizing: border-box; }
@@ -703,3 +716,159 @@ textarea.over { border-color: var(--et-red); }
 .contact-form .seg { justify-self: start; margin-bottom: 0; }
 .contact-form textarea { height: 140px; }
 pre.report { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--et-font-mono); color: var(--et-text-2); background: var(--et-glass-2); border-radius: 12px; padding: 12px; margin: 8px 0 0; }
+
+/* ---------- Redesign, round 2 (owner approved 9 Dec 2026; docs/design/unslop-2026-12-09) ----------
+   Black and white like esyai.co.uk; the wave's blue and amber light what is on or counted; Liquid Glass controls after
+   iOS 26; sentence case; one number format. The recording pill and the meeting prompt are not touched. */
+@font-face { font-family: "Instrument Serif"; font-style: italic; font-weight: 400; font-display: swap;
+  src: url(./fonts/InstrumentSerif-Italic-latin.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Instrument Serif"; font-style: italic; font-weight: 400; font-display: swap;
+  src: url(./fonts/InstrumentSerif-Italic-latin-ext.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+/* type: one italic serif for titles, Segoe for the rest, sentence case */
+.wordmark { font-size: 28px; line-height: 32px; letter-spacing: -0.2px; }
+.display { font-size: 42px; line-height: 48px; letter-spacing: -0.4px; }
+.settings-title { font-size: 38px; line-height: 44px; letter-spacing: -0.3px; }
+.hero-headline { font-style: italic; font-size: 36px; line-height: 40px; letter-spacing: -0.3px; }
+.hero-headline em { font-style: inherit; }
+.side-eyebrow, label.field > span, .day-eyebrow, .tile-label, .field-label, .settings-content .panel > h2 {
+  text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; color: var(--et-text-3); }
+.tile-label { font-size: 13px; color: var(--et-text-2); }
+.settings-content .panel > h2 { font-size: 15px; color: var(--et-text-1); margin-bottom: 8px; }
+.day-eyebrow { font-size: 13px; color: var(--et-text-2); }
+.beta { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; border-width: 1px; }
+.title-row.dated { justify-content: flex-start; align-items: baseline; }
+.title-date { color: var(--et-text-3); }
+
+/* Liquid Glass: a translucent fill, a bright top rim and a soft sheen */
+.panel, .card, .entry, .numbers, .day-card, .tiles, .lrows, .note, .style-card, .try-card, .hrow.first, .hrow.last {
+  background: var(--et-lg); border-color: transparent; box-shadow: var(--et-rim); }
+.hrow { background: var(--et-lg); border-color: transparent; }
+.hrow.first, .hrow.last, .panel, .numbers, .day-card, .tiles { border-radius: 20px; }
+.hrow.first { border-radius: 20px 20px 0 0; } .hrow.last { border-radius: 0 0 20px 20px; } .hrow.first.last { border-radius: 20px; }
+:root[data-glass="on"] .panel, :root[data-glass="on"] .card, :root[data-glass="on"] .entry { box-shadow: var(--et-rim); }
+.side-nav button.on, .btn, .icon-btn, .seg button.on, .tabs button.on, .fchip.on, .side-status .chip, .note.on, .style-card.on {
+  position: relative; background: var(--et-lg); border-color: transparent; box-shadow: var(--et-rim); }
+.side-nav button.on::before, .btn::before, .seg button.on::before, .side-status .chip::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--et-sheen); pointer-events: none; }
+:root[data-glass="on"] .btn, :root[data-glass="on"] .seg, :root[data-glass="on"] .settings-panel { -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); }
+
+/* sidebar: 240 px, 36 px rows; the selected row is glass and its icon takes the wave's colours */
+.app, .settings-panel { grid-template-columns: 240px minmax(0, 1fr); }
+.side-nav button { height: 36px; }
+.side-nav button.on { font-weight: 500; }
+.side-nav button.on .icon { color: var(--et-text-1); stroke: url(#et-wave-ink); }
+.side-eyebrow { padding: 24px 12px 8px; }
+.side-status .chip { gap: 8px; height: 32px; padding: 0 14px 0 12px; font-weight: 500; color: var(--et-text-2); }
+.side-status .chip::before { width: 8px; height: 8px; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent); }
+.side-status .chip.green::before { background: var(--et-green); color: var(--et-green); }
+.side-status .chip.amber::before { background: var(--et-amber); color: var(--et-amber); }
+.side-status .chip.red::before { background: var(--et-red); color: var(--et-red); }
+
+/* buttons and fields: radius 10; primary in ink; Delete all is quiet red text */
+.btn { border-radius: 10px; }
+.btn.primary, .btn.dark { background: var(--et-accent); border-color: var(--et-accent); color: var(--et-on-primary); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
+.btn.primary:hover, .btn.dark:hover { background: color-mix(in srgb, var(--et-accent) 86%, var(--et-bg)); }
+.btn.primary::before, .btn.dark::before, .btn.danger::before, .btn.danger-fill::before { display: none; }
+.btn.danger { background: none; border-color: transparent; box-shadow: none; }
+.btn.danger:hover { background: color-mix(in srgb, var(--et-red) 10%, transparent); }
+.btn.danger-fill { box-shadow: none; }
+.icon-btn { border-radius: 10px; }
+select, input[type="text"], input[type="email"], textarea { border-radius: 10px; border-color: var(--et-border-strong); background: var(--et-lg); }
+.history .search input { border-radius: 12px; background: var(--et-lg); }
+.tag { color: var(--et-on-primary); background: var(--et-accent); }
+.card.selected, .style-card.on { border-color: transparent; background: var(--et-lg); box-shadow: inset 0 0 0 1.5px var(--et-text-1), var(--et-rim); }
+.note.on { background: var(--et-lg); }
+
+/* segmented control: a sunken capsule track with a raised glass thumb */
+.seg, .tabs { gap: 2px; padding: 3px; border: none; background: var(--et-glass-2); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18), inset 0 0 0 1px var(--et-border); }
+.seg button, .tabs button { height: 32px; padding: 0 16px; }   /* 32 px targets (polish suite) */
+.seg button.on, .tabs button.on { font-weight: 500; color: var(--et-text-1); }
+@media (prefers-color-scheme: light) { .seg button.on, .tabs button.on { background: #fff; } }
+
+/* filter chips: radius 10, quiet hairline; the chosen one is glass */
+.fchip { border-radius: 10px; background: transparent; color: var(--et-text-2); }
+.fchip.on { color: var(--et-text-1); font-weight: 500; }
+.count-badge, .mode-badge { padding: 0; background: none; border: none; font-weight: 400; color: var(--et-text-4); }
+.app-tile, .ltile { color: var(--et-text-2); background: var(--et-glass-2); box-shadow: inset 0 0 0 1px var(--et-border); }
+
+/* switch: a wave-lit track and a glass capsule knob (iOS 26) */
+.switch { width: 48px; }
+.switch::before { top: 2px; width: 48px; height: 28px; background: var(--et-glass-2); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.25), inset 0 0 0 1px var(--et-border-strong); }
+.switch i { top: 5px; left: 3px; width: 28px; height: 22px; border-radius: 11px; background: var(--et-knob, linear-gradient(#ffffff, #eef0f3)); box-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.3); }
+.switch.on::before { background: var(--et-hz); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3), inset 0 0 0 0.5px rgba(0, 0, 0, 0.2); }
+.switch.on i { transform: translateX(14px); }
+.switch.sm { width: 38px; }
+.switch.sm::before { top: 5px; width: 38px; height: 22px; }
+.switch.sm i { top: 8px; left: 3px; width: 22px; height: 16px; border-radius: 8px; }
+.switch.sm.on i { transform: translateX(10px); }
+.hero .hero-switch { top: 16px; right: 20px; }
+
+/* sliders: a sunken track, the wave fill up to the thumb, a glass capsule thumb */
+.glass-range input, input.volume { -webkit-appearance: none; appearance: none; height: 28px; background: none; cursor: pointer; }
+.glass-range input::-webkit-slider-runnable-track, input.volume::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
+  background: var(--et-hz) 0 0 / var(--fill, 50%) 100% no-repeat, var(--et-glass-2); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 0 0 1px var(--et-border); }
+.glass-range input::-webkit-slider-thumb, input.volume::-webkit-slider-thumb { -webkit-appearance: none; width: 30px; height: 20px; margin-top: -7px; border-radius: 10px;
+  background: linear-gradient(#ffffff, #eef0f3); box-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(0, 0, 0, 0.15), 0 2px 8px rgba(0, 0, 0, 0.3); }
+.glass-range input:focus-visible, input.volume:focus-visible { outline-offset: 4px; border-radius: 12px; }
+.glass-mark { top: 26px; }
+
+/* banners: a glass row; the colour stays in the icon */
+.banner.red, .banner.amber, .banner.info { background: var(--et-lg); border-color: transparent; box-shadow: var(--et-rim); }
+
+/* the wave stage: dark in both themes, a soft blue and amber light behind the wave */
+.hero { border-radius: 20px; background:
+  radial-gradient(260px 160px at 82% 50%, rgba(39, 102, 154, 0.3), transparent 70%),
+  radial-gradient(200px 130px at 90% 35%, rgba(223, 161, 100, 0.16), transparent 70%),
+  linear-gradient(#161618, #0b0b0c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.07), var(--et-shadow-card); }
+.hero-pill { background: linear-gradient(#161618, #0b0b0c); }
+.hero-btn, .hero-chip { border-radius: 10px; }
+.hero-btn { background: rgba(255, 255, 255, 0.1); border-color: transparent; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 4px 12px rgba(0, 0, 0, 0.3); font-weight: 500; }
+.hero .switch::before, .hero-pill .switch::before { box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.2); }
+.hero .switch.on::before, .hero-pill .switch.on::before { background: linear-gradient(90deg, #27669a, #6f9cc4 48%, #dfa164); }
+.setup-wave { background: linear-gradient(#161618, #0b0b0c); }
+
+/* numbers: one face with tabular figures, each with a small meter in the wave's colours */
+.numbers-stats { gap: 0; }
+.stat { font-size: 13px; color: var(--et-text-2); }
+.stat b { font: 500 30px/36px var(--et-font-ui); letter-spacing: -0.3px; }
+.tile-number { font-weight: 500; }
+.mtr { display: flex; align-items: flex-end; gap: 2px; height: 20px; margin: 8px 0 16px; }
+.mtr i { flex: 1; border-radius: 1.5px; background: var(--et-wave) bottom / 100% 20px; }
+.mtr i.zero { opacity: 0.3; }
+.split { display: flex; gap: 3px; height: 6px; margin: 8px 0 16px; border-radius: 3px; overflow: hidden; background: var(--et-glass-2); }
+.split i { border-radius: 3px; background: color-mix(in srgb, var(--et-text-1) 16%, transparent); }
+.split i:first-child { background: var(--et-hz); }
+.streak { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin: 8px 0 4px; }
+.streak i { height: 6px; border-radius: 3px; background: var(--et-glass-2); box-shadow: inset 0 0 0 1px var(--et-border); }
+.streak i.on { background: var(--et-hz); background-size: 700% 100%; box-shadow: none; }
+.streak i.on:nth-child(2) { background-position: 16.7% 0; } .streak i.on:nth-child(3) { background-position: 33.3% 0; } .streak i.on:nth-child(4) { background-position: 50% 0; }
+.streak i.on:nth-child(5) { background-position: 66.7% 0; } .streak i.on:nth-child(6) { background-position: 83.3% 0; } .streak i.on:nth-child(7) { background-position: 100% 0; }
+
+/* Insights: one stat strip, bars in blue and amber with today brightest */
+.tiles { gap: 0; overflow: hidden; }
+.tile { background: none; border: none; border-radius: 0; box-shadow: none; padding: 20px 24px; border-left: 1px solid var(--et-border); }
+.tile:first-child { border-left: none; }
+.tile .mtr, .tile .split { margin: 4px 0 8px; }
+.bar { background: linear-gradient(to top, #27669a, #4f86b5 55%, #dfa164) bottom / 100% 180px; opacity: 0.62; }
+.bar.now { background: var(--et-wave) bottom / 100% 180px; opacity: 1; }
+.avg-label { background: none; color: var(--et-text-2); }
+.week-bar i { background: linear-gradient(to top, #27669a, #dfa164) bottom / 100% 110px; }
+.kind-bar i { background: var(--et-hz); }
+@media (max-width: 1000px) { .tile:nth-child(3) { border-left: none; } }
+
+/* the Settings panel is frosted over the page */
+:root[data-glass="on"] .settings-panel { background: color-mix(in srgb, var(--et-raised) 82%, transparent); }
+.settings-side .side-eyebrow { padding-top: 16px; }
+
+@media (forced-colors: active) {
+  .side-nav button.on::before, .btn::before, .seg button.on::before, .side-status .chip::after { display: none; }
+  .mtr i, .split i, .streak i.on, .glass-range input::-webkit-slider-runnable-track, input.volume::-webkit-slider-runnable-track { forced-color-adjust: none; background: Highlight; }
+  .side-nav button.on .icon { stroke: currentColor; }
+}
+.side-eyebrow.card-eyebrow { padding: 0 0 12px; font-size: 15px; color: var(--et-text-1); }
+:focus-visible { outline: 2px solid var(--et-accent-text); outline-offset: 2px; }   /* the wave's blue, like a system focus ring */
+.hero, .hero-pill, .setup-wave { background-color: #131315; }   /* the stage's solid colour under its light (and for the contrast check) */
+.tag { color: var(--et-text-1); background: var(--et-lg); box-shadow: var(--et-rim); }
