@@ -19,6 +19,7 @@ public static class U {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
   public static void Down(byte v) { keybd_event(v, 0, 0, UIntPtr.Zero); } public static void Up(byte v) { keybd_event(v, 0, 2, UIntPtr.Zero); }
 }
 "@
@@ -44,14 +45,17 @@ function Saved { Get-Content $settingsFile -Raw | ConvertFrom-Json }
 $tf = Join-Path $Work 'history-ui-target.txt'; Set-Content $tf '' -Encoding ascii
 $tgt = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'target-window.ps1')`"", '-Out', "`"$tf`"", '-Kind', 'RichTextBox' -PassThru
 Start-Sleep 3; $h = [U]::FindWindow([NullString]::Value, 'esytype-e2e-target')
+for ($k = 0; $k -lt 108 -and $h -eq [IntPtr]::Zero; $k++) { Start-Sleep -Milliseconds 250; $h = [U]::FindWindow([NullString]::Value, 'esytype-e2e-target') }   # a busy PC can take longer than 3 s to open it
+if ($h -eq [IntPtr]::Zero) { throw 'The test target window did not open.' }
 function Text { for ($i = 0; $i -lt 40; $i++) { try { return [IO.File]::ReadAllText($tf) } catch { Start-Sleep -Milliseconds 25 } }; throw 'read failed' }
 function Dictate {
   for ($k = 0; $k -lt 5 -and [U]::GetForegroundWindow() -ne $h; $k++) {
     $fg = [U]::GetForegroundWindow(); $fgPid = 0; [void][U]::GetWindowThreadProcessId($fg, [ref]$fgPid)
-    if ($k -gt 0 -and ($fgPid -eq $app.Id -or $fgPid -eq $tgt.Id)) { [U]::Down(0x12); [U]::Up(0x12) }   # Alt tap unlocks SetForegroundWindow; only while our own windows are in front
+    $cls = New-Object System.Text.StringBuilder 64; [void][U]::GetClassName($fg, $cls, 64); $desk = "$cls" -in 'Progman', 'WorkerW'
+    if ($k -gt 0 -and ($fgPid -eq $app.Id -or $fgPid -eq $tgt.Id -or $desk)) { [U]::Down(0x12); [U]::Up(0x12) }   # Alt tap unlocks SetForegroundWindow; only while our own windows or the empty desktop are in front
     [void](New-Object -ComObject WScript.Shell).AppActivate('esytype-e2e-target'); Start-Sleep -Milliseconds 300; [U]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 500
   }
-  if ([U]::GetForegroundWindow() -ne $h) { throw 'Test window is not in front; stopping before sending keys.' }
+  if ([U]::GetForegroundWindow() -ne $h) { $fg = [U]::GetForegroundWindow(); $fgPid = 0; [void][U]::GetWindowThreadProcessId($fg, [ref]$fgPid); $cls = New-Object System.Text.StringBuilder 64; [void][U]::GetClassName($fg, $cls, 64); throw "Test window is not in front ($((Get-Process -Id $fgPid -ErrorAction SilentlyContinue).ProcessName), $cls; test window $h, target pid $($tgt.Id)); stopping before sending keys." }
   $before = (Text).Length
   [U]::Down(0x11); [U]::Down(0x77); Start-Sleep -Milliseconds 900; [U]::Up(0x77); [U]::Up(0x11)
   for ($i = 0; $i -lt 1200 -and (Text).Length -eq $before; $i++) { Start-Sleep -Milliseconds 50 }   # up to 60 s, as in the other suites
@@ -60,7 +64,7 @@ function Dictate {
 function Launch([switch]$Hidden) {
   $p = @{ FilePath = $Exe; PassThru = $true; RedirectStandardError = $trace }; if ($Hidden) { $p.ArgumentList = '--minimized' }
   $script:app = Start-Process @p; Start-Sleep 9
-  if (-not $Hidden) { $script:root = Get-AppWindow $app.Id 'EsyType' }   # the test build's window, not an installed EsyType's
+  if (-not $Hidden) { $script:root = Get-AppWindow $app.Id 'EsyType'; [void](Find-El $root 'Dictation' $CT::Button -Tries 100) }   # the test build's window, not an installed EsyType's; waits for the page on a busy PC
 }
 function Quit { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
 # Opens (or re-opens, which reloads) the History tab.

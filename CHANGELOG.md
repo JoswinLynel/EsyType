@@ -2,6 +2,21 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.12.0 (2026-12-10)
+
+A sidebar you can hide, a bigger sidebar, "Welcome back" with your name, and the switches and theme picker as in the design artifact (owner, 10 Dec 2026). The recording pill and the meeting prompt are unchanged.
+
+- **Download:** `download/EsyType_0.12.0_x64-setup.exe`, SHA-256 `6c7636744f86f8c17751cb9bae504a70b6abcf32e1447663ae3417c517cdc1c1`. `download/latest.json` says 0.12.0, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.12.0](https://github.com/JoswinLynel/EsyType/releases/tag/v0.12.0).
+- **Tests:** the suites that cover these screens pass: firstrun 34/34, polish 25/25, navigation 19/19 (with new Hide and Show sidebar checks), home 12/12, insights 15/15, theme 67/67 (AA contrast in both themes), settings-recovery 10/10 and history-ui 37/37. The full run was not repeated, because dictation, typing and meetings are unchanged.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
+
+- **Hide the sidebar:** the button beside the EsyType name shrinks the sidebar to a 72 px strip of icons. Each icon names its page on hover, and the model status becomes its green dot. EsyType remembers the choice. The sidebar slides and its words fade in about a quarter of a second; the icons stay where they are. With Windows' "Animation effects" off it changes at once.
+- **Bigger sidebar:** labels 15 px (were 14), icons 20 px (were 16), rows 40 px (were 36).
+- **Welcome back, <first name>** on the Dictation page, with the date, from Settings, General, Your name. Without a name it says "Welcome back".
+- **Switches** at the design's size: 52 by 30 px with a 32 by 24 px glass thumb, blue to amber when on.
+- **Theme picker** with icons: Follow Windows (a monitor), Dark (a moon), Light (a sun). The chosen one is a glass chip in dark mode and white in light mode, its icon in the wave's colours. The same on the first-run setup screen.
+- Suites: home checks the greeting and waits for the speech model before dictating; navigation checks Hide and Show sidebar; history-ui waits for its windows on a busy PC.
+
 ## 0.11.0 (2026-12-09)
 
 A new look, approved by the owner on 9 Dec 2026. The design review, with before and after screenshots, is in [`docs/design/unslop-2026-12-09`](docs/design/unslop-2026-12-09). The recording pill and the meeting prompt are unchanged.
