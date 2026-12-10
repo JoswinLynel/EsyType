@@ -872,3 +872,39 @@ select, input[type="text"], input[type="email"], textarea { border-radius: 10px;
 :focus-visible { outline: 2px solid var(--et-accent-text); outline-offset: 2px; }   /* the wave's blue, like a system focus ring */
 .hero, .hero-pill, .setup-wave { background-color: #131315; }   /* the stage's solid colour under its light (and for the contrast check) */
 .tag { color: var(--et-text-1); background: var(--et-lg); box-shadow: var(--et-rim); }
+
+/* Sidebar, 10 Dec 2026 (owner): larger labels and icons, and a Hide sidebar button that leaves icons only.
+   Hiding slides the column and fades the words; the icons stay where they are. */
+.app { transition: grid-template-columns 260ms var(--et-ease); }
+.side { overflow-x: hidden; }
+.side-top { display: flex; align-items: center; }
+.side > .side-top > .wordmark { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; padding: 0 0 0 12px; }
+.side-toggle { width: 32px; height: 32px; flex: none; margin-right: 8px; display: grid; place-items: center; border: none; border-radius: 8px; background: none; color: var(--et-text-3); cursor: pointer; transition: color 160ms var(--et-ease), background-color 160ms var(--et-ease); }
+.side-toggle:hover { color: var(--et-text-1); background: var(--et-hover); }
+.side-nav button { height: 40px; padding: 0 14px; font-size: 15px; white-space: nowrap; overflow: hidden; }
+.side-nav button .icon { width: 20px; height: 20px; flex: none; }
+.side .wordmark, .side-nav .side-label, .side-eyebrow { transition: opacity 200ms var(--et-ease), padding 260ms var(--et-ease); }
+.side-status { padding: 0 8px; }
+.side-eyebrow { white-space: nowrap; overflow: hidden; }
+.side-status .chip::before { flex: none; }
+.side-status .chip { white-space: nowrap; overflow: hidden; max-width: 220px; transition: max-width 260ms var(--et-ease); }
+.side-status .side-label { transition: opacity 200ms var(--et-ease); }
+.app.icons { grid-template-columns: 72px minmax(0, 1fr); }
+.app.icons .side { padding-left: 12px; padding-right: 12px; }
+.app.icons .wordmark, .app.icons .side-label { opacity: 0; }
+.app.icons .side-eyebrow { padding-top: 8px; }
+.app.icons .side-status .chip { max-width: 32px; }
+@media (prefers-reduced-motion: reduce) { .app, .side .wordmark, .side-nav .side-label, .side-eyebrow, .side-status .chip, .side-status .side-label { transition: none; } }
+
+/* Switches and the theme picker as in the design artifact (10 Dec 2026): 52 x 30 track, 32 x 24 glass thumb;
+   segments carry an icon, and the selected one is a raised glass chip whose icon takes the wave's ink */
+.switch { width: 52px; height: 32px; }
+.switch::before { top: 1px; width: 52px; height: 30px; border-radius: 15px; }
+.switch i { top: 4px; left: 3px; width: 32px; height: 24px; border-radius: 12px; }
+.switch.on i { transform: translateX(14px); }
+.seg button { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; }
+.seg button .icon { flex: none; }
+.seg button.on { background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 2px 8px rgba(0, 0, 0, 0.3); }
+.seg button.on .icon { stroke: url(#et-wave-ink) currentColor; }
+@media (prefers-color-scheme: light) { .seg button.on { background: #fff; box-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.12); } }
+@media (forced-colors: active) { .seg button.on .icon { stroke: currentColor; } }

@@ -28,7 +28,7 @@ const PAGES: { id: Page; name: string; icon: IconName; lead: string; words?: tru
 ];
 const isPage = (p: string | null): p is Page => PAGES.some((x) => x.id === p);
 
-function Sidebar({ page, setPage, status, engine, openSettings }: { page: Page; setPage: (p: Page) => void; status: Status; engine: string; openSettings: (s?: Section) => void }) {
+function Sidebar({ page, setPage, status, engine, openSettings, icons, toggle }: { page: Page; setPage: (p: Page) => void; status: Status; engine: string; openSettings: (s?: Section) => void; icons: boolean; toggle: () => void }) {
   const nav = useRef<HTMLElement>(null);
   // Up and Down move between the items, as in a list.
   const arrows = (e: React.KeyboardEvent) => {
@@ -40,8 +40,8 @@ function Sidebar({ page, setPage, status, engine, openSettings }: { page: Page; 
     items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
   };
   const item = (p: (typeof PAGES)[number]) => (
-    <button key={p.id} className={page === p.id ? "on" : ""} aria-current={page === p.id ? "page" : undefined} onClick={() => setPage(p.id)}>
-      <Icon name={p.icon} size={16} /><span className="side-label">{p.name}</span>{p.soon && <span className="soon side-label" aria-label=", coming soon">Soon</span>}
+    <button key={p.id} className={page === p.id ? "on" : ""} aria-current={page === p.id ? "page" : undefined} onClick={() => setPage(p.id)} title={icons ? p.name : undefined}>
+      <Icon name={p.icon} size={20} /><span className="side-label">{p.name}</span>{p.soon && <span className="soon side-label" aria-label=", coming soon">Soon</span>}
     </button>
   );
   const ready = status.loaded !== null;
@@ -51,16 +51,19 @@ function Sidebar({ page, setPage, status, engine, openSettings }: { page: Page; 
       {/* the selected page's icon is drawn in the wave's amber and blue (styles.css) */}
       <svg className="sr-only" width="0" height="0" aria-hidden="true" focusable="false"><defs><linearGradient id="et-wave-ink" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" style={{ stopColor: "var(--et-ink-top)" }} /><stop offset="0.5" style={{ stopColor: "var(--et-ink-mid)" }} /><stop offset="1" style={{ stopColor: "var(--et-ink-bottom)" }} /></linearGradient></defs></svg>
-      <span className="wordmark side-label">EsyType.</span>
+      <div className="side-top">
+        <span className="wordmark side-label">EsyType.</span>
+        <button className="side-toggle" onClick={toggle} aria-expanded={!icons} aria-label={icons ? "Show the sidebar" : "Hide the sidebar"} title={icons ? "Show the sidebar" : "Hide the sidebar"}><Icon name="sidebar" size={20} /></button>
+      </div>
       <nav ref={nav} className="side-nav" aria-label="Sections" onKeyDown={arrows}>
         {PAGES.filter((p) => !p.words).map(item)}
         <span className="side-eyebrow side-label">Your words</span>
         {PAGES.filter((p) => p.words).map(item)}
         <span className="side-gap" />
-        <button onClick={() => openSettings("help")}><Icon name="help" size={16} /><span className="side-label">Help & contact</span></button>
-        <button onClick={() => openSettings()}><Icon name="settings" size={16} /><span className="side-label">Settings</span></button>
+        <button onClick={() => openSettings("help")} title={icons ? "Help & contact" : undefined}><Icon name="help" size={20} /><span className="side-label">Help & contact</span></button>
+        <button onClick={() => openSettings()} title={icons ? "Settings" : undefined}><Icon name="settings" size={20} /><span className="side-label">Settings</span></button>
       </nav>
-      <button className="side-status" onClick={() => openSettings("models")} title="Speech engine">
+      <button className="side-status" onClick={() => openSettings("models")} title={icons ? (ready ? `Speech engine: ${model}` : "Speech engine") : "Speech engine"}>
         <span className={"chip " + (ready ? "green" : engine === "error" ? "red" : "amber")}>
           <span className="side-label">{ready ? `Local · ${model} · ${status.threads_effective} threads` : engine === "error" ? "Model failed to load" : "Loading model…"}</span>
         </span>
@@ -87,7 +90,7 @@ function Announcer() {
 
 function Loading() {
   return (
-    <div className="app" aria-busy="true">
+    <div className={remembered("et-side") === "icons" ? "app icons" : "app"} aria-busy="true">
       <aside className="side"><span className="wordmark side-label">EsyType.</span></aside>
       <main className="main"><div className="page">
         <div className="skel" style={{ height: 40, width: "60%" }} />
@@ -113,6 +116,8 @@ function App() {
   const closeSettings = useCallback(() => setSettingsAt(null), []);
   const setSection = (s: Section) => { setSettingsAt(s); remember("et-settings", s); };
   const [setupOpen, setSetupOpen] = useState(false);
+  const [icons, setIcons] = useState(() => remembered("et-side") === "icons");
+  const toggleSide = () => setIcons((v) => { remember("et-side", v ? "full" : "icons"); return !v; });
   const dialogOpen = useDialogOpen();
   const main = useRef<HTMLElement>(null);
 
@@ -186,8 +191,8 @@ function App() {
   const db = { available: status.history_available, dbError: status.history_error };
   return (
     <>
-      <div className="app" inert={dialogOpen || settingsAt !== null}>
-        <Sidebar page={page} setPage={setPage} status={status} engine={engine} openSettings={openSettings} />
+      <div className={icons ? "app icons" : "app"} inert={dialogOpen || settingsAt !== null}>
+        <Sidebar page={page} setPage={setPage} status={status} engine={engine} openSettings={openSettings} icons={icons} toggle={toggleSide} />
         <main className="main" ref={main}>
           <div className="page">
             {problem}

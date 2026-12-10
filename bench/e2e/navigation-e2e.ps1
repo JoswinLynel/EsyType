@@ -48,6 +48,15 @@ try {
   Check 'Keyboard: Up, Enter opens History' (OnPage 'History') ''
   # 3. Footer status
   Check 'Footer shows the local engine and threads' ([bool](Find-El $root 'Local*Base*threads' $CT::Button -Like -Tries 20)) ''
+  # 3b. Hide the sidebar: icons only (the rows shrink, pages still open, the choice is remembered); Show brings it back
+  $wide = (Find-El $root 'Dictation' $CT::Button).Current.BoundingRectangle.Width
+  Invoke-El (Find-El $root 'Hide the sidebar' $CT::Button); Start-Sleep 0.8
+  $narrow = (Find-El $root 'Dictation' $CT::Button).Current.BoundingRectangle.Width
+  Invoke-El (Find-El $root 'Insights' $CT::Button); Start-Sleep 0.8
+  $kept = (Get-Content (Join-Path $data 'ui-state.json') -Raw -ErrorAction SilentlyContinue) -match '"et-side":"icons"'
+  Check 'Hide the sidebar: icons only, pages still open, remembered' ($narrow -gt 0 -and $narrow -lt $wide / 2 -and (OnPage 'Insights') -and $kept) "rows $([math]::Round($wide)) -> $([math]::Round($narrow)) px"
+  Invoke-El (Find-El $root 'Show the sidebar' $CT::Button); Start-Sleep 0.8
+  Check 'Show the sidebar: full width again' ([math]::Abs((Find-El $root 'Dictation' $CT::Button).Current.BoundingRectangle.Width - $wide) -lt 2) ''
   # 4. Settings is a panel with every section; Esc closes it; Ctrl+, opens it again
   $missing = @('General', 'Shortcuts', 'Recording', 'Speech', 'Models', 'Meetings', 'History & Privacy', 'Permissions', 'About') |
     Where-Object { Open-Settings $root $_; @(Find-All $root $CT::Text | Where-Object { $_.Current.Name -eq $_ }).Count -eq 0 -and -not (Find-El $root $_ $CT::Text -Tries 3) }

@@ -90,8 +90,8 @@ function Theme({ value, save }: { value: string; save: Save }) {
     <>
       <p className="lead">Follow Windows switches with your Windows light or dark mode. You can change it any time in Settings ▸ General.</p>
       <div className="seg" role="radiogroup" aria-label="Theme">
-        {([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]] as const).map(([v, name]) => (
-          <button key={v} role="radio" aria-checked={value === v} className={value === v ? "on" : ""} onClick={() => save({ theme: v })}>{name}</button>
+        {([["system", "Follow Windows", "monitor"], ["dark", "Dark", "moon"], ["light", "Light", "sun"]] as const).map(([v, name, icon]) => (
+          <button key={v} role="radio" aria-checked={value === v} className={value === v ? "on" : ""} onClick={() => save({ theme: v })}><Icon name={icon} size={16} />{name}</button>
         ))}
       </div>
     </>

@@ -40,7 +40,7 @@ try {
   Launch
   for ($k = 0; $k -lt 20 -and -not ((Texts) -match '12,400'); $k++) { Start-Sleep -Milliseconds 250 }   # the numbers arrive after the page
   $t = Texts
-  Check 'Title: Dictation and the date, no greeting' ($t -match "$((Get-Date).DayOfWeek)" -and -not ($t -match 'Welcome back')) ''
+  Check 'Title: Welcome back and the date' ($t -match "$((Get-Date).DayOfWeek)" -and $t -match 'Welcome back') ''
   Check 'Numbers: 12,400 words in total, 124 words per minute, 3 day streak' ($t -match '12,400' -and $t -match 'words in total' -and $t -match '\b124\b' -and $t -match 'words per minute' -and $t -match '\b3\b' -and $t -match 'day streak') ''
   Check 'Your words: 3 in your dictionary, 3 snippets' ($t -match '3 in your dictionary . 3 snippets') ''
   Check 'Recent dictations under Today, newest first' ($t -match 'Today' -and $t.IndexOf('First dictation here.') -ge 0 -and $t.IndexOf('First dictation here.') -lt $t.IndexOf('Third dictation here.')) ''
@@ -72,6 +72,7 @@ try {
   if ([Hm]::GetForegroundWindow() -ne $h) { throw 'The test build window is not in front; no keys sent.' }
   $box = Find-El $root 'Note' $CT::Edit; $box.SetFocus(); Start-Sleep 0.5
   if (-not $box.Current.HasKeyboardFocus) { throw 'The note does not have the focus; no keys sent.' }
+  $trace = Join-Path $Work 'home-trace.txt'; for ($k = 0; $k -lt 240 -and -not ((Get-Content $trace -Raw -ErrorAction SilentlyContinue) -match 'model ready'); $k++) { Start-Sleep -Milliseconds 250 }   # a press before the model is ready records nothing
   try { [Hm]::Down(0x11); [Hm]::Down(0x77); Start-Sleep -Milliseconds 900 } finally { [Hm]::Up(0x77); [Hm]::Up(0x11) }
   $typed = ''; for ($i = 0; $i -lt 240 -and -not $typed; $i++) { Start-Sleep -Milliseconds 250; $typed = [string]$box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
   Start-Sleep 1

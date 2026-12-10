@@ -835,8 +835,8 @@ export function SettingsPage({ section, status, save, refresh, progress, setProg
       {is("general") && <section className="panel" id="set-appearance">
         <h2>Appearance</h2>
         <div className="seg" role="radiogroup" aria-label="Theme">
-          {([["system", "Follow Windows"], ["dark", "Dark"], ["light", "Light"]] as const).map(([v, name]) => (
-            <button key={v} role="radio" aria-checked={s.theme === v} className={s.theme === v ? "on" : ""} onClick={() => save({ theme: v })}>{name}</button>
+          {([["system", "Follow Windows", "monitor"], ["dark", "Dark", "moon"], ["light", "Light", "sun"]] as const).map(([v, name, icon]) => (
+            <button key={v} role="radio" aria-checked={s.theme === v} className={s.theme === v ? "on" : ""} onClick={() => save({ theme: v })}><Icon name={icon} size={16} />{name}</button>
           ))}
         </div>
         <p className="small">Follow Windows switches with your Windows light or dark mode. Frosted glass appears while Windows' Transparency effects are on (Settings, Personalisation, Colours).</p>

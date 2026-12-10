@@ -26,6 +26,7 @@ function dayLabel(ms: number) {
 
 export function Home({ status, engine, openSettings, go }: { status: Status; engine: string; openSettings: (at?: "privacy" | "shortcuts" | "models" | "permissions") => void; go: (p: Go) => void }) {
   const s = status.settings;
+  const first = s.user_name.trim().split(/\s+/)[0];
   const [usage, setUsage] = useState<Usage | null>(null);
   const [weeks, setWeeks] = useState<number[]>([]);
   const [recent, setRecent] = useState<Entry[] | null>(null);
@@ -70,7 +71,7 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
 
   return (
     <div className="home">
-      <header className="page-head title-row dated"><h1 className="display">Dictation</h1><span className="title-date">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</span></header>
+      <header className="page-head title-row dated"><h1 className="display">{first ? `Welcome back, ${first}` : "Welcome back"}</h1><span className="title-date">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</span></header>
       {!status.shortcuts_ok && <Banner tone="red" action={<button className="btn sm" onClick={() => openSettings("shortcuts")}>Change shortcuts</button>}>A shortcut could not be registered; another app may be using it.</Banner>}
       {engine === "error" && <Banner tone="red" action={<button className="btn sm" onClick={() => openSettings("models")}>Speech model settings</button>}>The speech model could not be loaded, so dictation is not available.</Banner>}
       {update && update !== skipped && <Banner tone="info" action={<span className="row">
