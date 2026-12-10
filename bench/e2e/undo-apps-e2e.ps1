@@ -158,6 +158,7 @@ try {
   Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
   foreach ($w in $own, $none, $other) { if ($w) { Stop-Process -Id $w.P.Id -Force -ErrorAction SilentlyContinue } }
   if ($wd) { try { $wd.Close(0); if ($word.Documents.Count -eq 0) { $word.Quit() } } catch {} }   # the test's own Word document only
+  if ($prof) { Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like "*$prof*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }   # the test's own Chrome profile only
   [I]::Up(0x77); [I]::Up(0x11); [I]::Up(0x12)
   if ($userClip) { Set-Clipboard -Value $userClip }
 }
