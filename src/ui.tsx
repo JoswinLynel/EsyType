@@ -46,10 +46,34 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 /** A program's everyday name for History ("WINWORD.EXE" -> "Word"); unknown programs keep their name, capitalised. */
 const APP_NAMES: Record<string, string> = { winword: "Word", excel: "Excel", powerpnt: "PowerPoint", outlook: "Outlook", olk: "Outlook", onenote: "OneNote",
   code: "VS Code", chrome: "Chrome", msedge: "Edge", firefox: "Firefox", slack: "Slack", "ms-teams": "Teams", teams: "Teams", notepad: "Notepad",
-  explorer: "File Explorer", whatsapp: "WhatsApp", discord: "Discord", notion: "Notion", obsidian: "Obsidian", esytype: "EsyType" };
+  explorer: "File Explorer", whatsapp: "WhatsApp", "whatsapp.root": "WhatsApp", discord: "Discord", notion: "Notion", obsidian: "Obsidian", esytype: "EsyType" };
 export function appName(exe: string) {
   const base = exe.replace(/\.exe$/i, "");
   return APP_NAMES[base.toLowerCase()] ?? base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+/** Program icons already read from this PC, by program file name; one that was not found is asked for again next time. */
+const icons = new Map<string, string>();
+async function loadIcons(apps: string[]) {
+  const need = [...new Set(apps)].filter((a) => !icons.has(a));
+  if (!need.length) return;
+  const found = await invoke<Record<string, number[]>>("app_icons", { apps: need });
+  for (const [app, bytes] of Object.entries(found)) icons.set(app, "data:image/bmp;base64," + btoa(String.fromCharCode(...bytes)));
+}
+
+/** Reads the logos of these programs whenever `when` changes, then draws the page again if new ones were found. */
+export function useAppLogos(apps: string[], when: unknown) {
+  const [, loaded] = useState(0);
+  useEffect(() => {
+    const before = icons.size;
+    loadIcons(apps).then(() => { if (icons.size > before) loaded((n) => n + 1); }).catch(() => {});
+  }, [when]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** A program's own logo, or its first letter when none was found. */
+export function AppLogo({ app }: { app: string }) {
+  return icons.has(app) ? <img className="app-logo" src={icons.get(app)} alt="" />
+    : <span className="app-tile" aria-hidden="true">{appName(app).slice(0, 1).toUpperCase()}</span>;
 }
 
 // ---------- what the window remembers between launches ----------

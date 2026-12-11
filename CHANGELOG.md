@@ -2,6 +2,19 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.13.1 (2026-12-11)
+
+Program logos on History and Style as well (owner, 11 Dec 2026).
+
+- **Download:** `download/EsyType_0.13.1_x64-setup.exe`, SHA-256 `fef92fc11f933a35cb16e8761d88fc55211c2515721aa34fdce0f336c10877ac`. `download/latest.json` says 0.13.1, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.13.1](https://github.com/JoswinLynel/EsyType/releases/tag/v0.13.1). The release program needs no Visual C++ runtime DLL.
+- **Tests:** unit 90/90 (5 skipped by design), theme 67/67 (AA contrast in both themes), history-ui 37/37, style 12/12. theme and history-ui ran before the Style rows got their spoken name.
+- **Known fault, not new:** the home suite passes 12/12 in most runs, but sometimes a dictation into the app's own Scratchpad is heard and counted and then not inserted (the paste key is never answered; the text is offered on the pill). 0.13.0 does the same: 1 of 5 alternating runs each. Cause not found yet.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
+
+- **History:** the program logos, as on the Dictation page (owner, 11 Dec 2026): beside each dictation, under its time, and on the program filters.
+- **Style, Apps:** each app shows its logo and everyday name, with its file name below. Fixed: the letters had slipped out of their boxes onto the names (since 0.5.0). Search also finds the everyday name.
+- Store apps whose program file has no icon, such as WhatsApp, show the logo from their package. "WhatsApp.Root" is now called WhatsApp.
+
 ## 0.13.0 (2026-12-11)
 
 The rest of the design artifact (owner, 11 Dec 2026). The wave, the "Your words" block, how shortcuts are written, the recording pill and the meeting prompt are unchanged.

@@ -7,22 +7,13 @@ import type { Settings, Status } from "./settings";
 import type { Entry } from "./history";
 import { PageTop } from "./hero";
 import { Meter, weekly } from "./insights";
-import { appName, Banner, Icon, remember, remembered, Switch, toastError } from "./ui";
+import { AppLogo, appName, Banner, Icon, remember, remembered, Switch, toastError, useAppLogos } from "./ui";
 
 type Usage = { words: number; audio_ms: number; dictations: number; since: string | null; streak: number; dictionary: number; snippets: number };
 type Go = "insights" | "history" | "dictionary" | "style";
 
 /** Speaking speed, from words and seconds of speech; null until there is speech to measure. */
 export const wpm = (words: number, audio_ms: number) => audio_ms >= 1000 ? Math.round(words / (audio_ms / 60000)) : null;
-
-/** Program icons already read from this PC, by program file name; one that was not found is asked for again next time. */
-const icons = new Map<string, string>();
-async function loadIcons(apps: string[]) {
-  const need = [...new Set(apps)].filter((a) => !icons.has(a));
-  if (!need.length) return;
-  const found = await invoke<Record<string, number[]>>("app_icons", { apps: need });
-  for (const [app, bytes] of Object.entries(found)) icons.set(app, "data:image/bmp;base64," + btoa(String.fromCharCode(...bytes)));
-}
 
 const dayKey = (ms: number) => new Date(ms).toDateString();
 function dayLabel(ms: number) {
@@ -39,7 +30,6 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
   const [usage, setUsage] = useState<Usage | null>(null);
   const [weeks, setWeeks] = useState<number[]>([]);
   const [recent, setRecent] = useState<Entry[] | null>(null);
-  const [, iconsLoaded] = useState(0);
   const [mic, setMic] = useState<boolean | null>(null);
   // A newer EsyType on GitHub (update check, 6 Dec 2026); "Not now" hides it until the next version.
   const [update, setUpdate] = useState<string | null>(null);
@@ -71,10 +61,7 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
     return () => { window.removeEventListener("focus", check); window.clearInterval(t); };
   }, [mic]);
 
-  useEffect(() => {
-    const before = icons.size;
-    loadIcons((recent ?? []).flatMap((e) => e.app ?? [])).then(() => { if (icons.size > before) iconsLoaded((n) => n + 1); }).catch(() => {});
-  }, [recent]);
+  useAppLogos((recent ?? []).flatMap((e) => e.app ?? []), recent);
 
   const speed = usage ? wpm(usage.words, usage.audio_ms) : null;
   const typing = Math.min(150, Math.max(10, s.typing_wpm || 40));
@@ -148,9 +135,7 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
                 <li key={e.id}>
                   <span className="day-time">{new Date(e.created_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
                   <p className="day-text">{e.edited_text ?? e.final_text}</p>
-                  {e.app && <span className="day-app">{appName(e.app)}{icons.has(e.app)
-                    ? <img src={icons.get(e.app)} width={18} height={18} alt="" />
-                    : <span className="app-tile" aria-hidden="true">{appName(e.app).slice(0, 1).toUpperCase()}</span>}</span>}
+                  {e.app && <span className="day-app">{appName(e.app)}<AppLogo app={e.app} /></span>}
                 </li>
               ))}
             </ul>

@@ -1,4 +1,4 @@
-//! A program's own icon, shown beside its name on the Dictation page (owner, 11 Dec 2026). Read from the program on this
+//! A program's own icon, shown on the Dictation, History and Style pages (owner, 11 Dec 2026). Read from the program on this
 //! PC; nothing is downloaded. History keeps only the program's file name, so its file is found again: among the running
 //! programs, else where Windows lists installed programs. A found icon is kept in the data folder, so it still shows
 //! when the program is closed; deleting the history deletes these too.
@@ -6,7 +6,7 @@ use crate::settings;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-const SIZE: usize = 32; // shown at 18 px, up to 175% display scaling
+const SIZE: usize = 32; // shown at 18 and 20 px, so sharp up to 160% display scaling
 
 fn dir() -> PathBuf {
     settings::data_dir().join("app-icons")
@@ -17,7 +17,7 @@ fn plain(app: &str) -> bool {
     !app.is_empty() && app.len() < 128 && !app.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) && app.to_lowercase().ends_with(".exe")
 }
 
-/// Icons as BMP files, by the name asked for. Programs without one that can be found are left out.
+/// Icons as BMP (or a Store app's PNG: the window tells them apart by their content), by the name asked for. Programs without one that can be found are left out.
 pub fn find(apps: &[String]) -> HashMap<String, Vec<u8>> {
     let mut out = HashMap::new();
     let mut running: Option<HashMap<String, PathBuf>> = None;
@@ -28,8 +28,10 @@ pub fn find(apps: &[String]) -> HashMap<String, Vec<u8>> {
             out.insert(app.clone(), b);
             continue;
         }
-        let path = running.get_or_insert_with(running_programs).get(&key).cloned().or_else(|| installed(app));
-        if let Some(b) = path.and_then(|p| bmp(&p)) {
+        let running = running.get_or_insert_with(running_programs);
+        // WhatsApp.exe is WhatsApp.Root.exe in its Store version
+        let path = running.get(&key).or_else(|| running.get(&key.replace(".exe", ".root.exe"))).cloned().or_else(|| installed(app));
+        if let Some(b) = path.and_then(|p| bmp(&p).or_else(|| package_logo(&p))) {
             let _ = std::fs::create_dir_all(dir()).and_then(|_| std::fs::write(&saved, &b));
             out.insert(app.clone(), b);
         }
@@ -109,6 +111,14 @@ fn bmp(exe: &Path) -> Option<Vec<u8>> {
     Some(b)
 }
 
+/// A Store app whose program carries no icon (WhatsApp): the logo its package lists for the taskbar.
+fn package_logo(exe: &Path) -> Option<Vec<u8>> {
+    let (dir, manifest) = exe.ancestors().skip(1).take(3).find_map(|d| Some((d, std::fs::read_to_string(d.join("AppxManifest.xml")).ok()?)))?;
+    let logo = manifest.split_once("Square44x44Logo=\"")?.1.split_once('"')?.0;
+    let stem = dir.join(logo.strip_suffix(".png")?);
+    [".targetsize-32_altform-unplated.png", ".targetsize-32.png", ".scale-200.png", ".png"].iter().find_map(|end| std::fs::read(format!("{}{end}", stem.display())).ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +129,18 @@ mod tests {
         for bad in ["", "word", "..\\x.exe", "C:\\x.exe", "a/b.exe", "x.exe\\..", "*.exe"] {
             assert!(!plain(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn logo_of_a_store_app() {
+        let d = std::env::temp_dir().join(format!("esytype-logo-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("Assets")).unwrap();
+        std::fs::write(d.join("AppxManifest.xml"), r#"<VisualElements Square44x44Logo="Assets\AppList.png"/>"#).unwrap();
+        std::fs::write(d.join("Assets/AppList.png"), "plain").unwrap();
+        assert_eq!(package_logo(&d.join("app/x.exe")).unwrap(), b"plain");
+        std::fs::write(d.join("Assets/AppList.targetsize-32.png"), "sized").unwrap();
+        assert_eq!(package_logo(&d.join("x.exe")).unwrap(), b"sized");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

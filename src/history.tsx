@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { suggestCorrection } from "./dictionary";
-import { appName, ask, Banner, Empty, exported, Icon, listArrows, NoMatch, SearchBox, SkeletonRows, Switch, toast, toastError, useRefocus } from "./ui";
+import { AppLogo, appName, ask, Banner, Empty, exported, Icon, listArrows, NoMatch, SearchBox, SkeletonRows, Switch, toast, toastError, useAppLogos, useRefocus } from "./ui";
 import { PageTop, Wave } from "./hero";
 
 export type HistorySettings = {
@@ -60,8 +60,6 @@ function EditSheet({ e, text, close, saved }: { e: Entry; text: string; close: (
   );
 }
 
-const appInitial = (app: string) => appName(app).slice(0, 1).toUpperCase();
-
 function Item({ e, query, edge, group, onChange, deleting }: { e: Entry; query: string; edge: string; group: number; onChange: () => void; deleting: () => void }) {
   const text = e.edited_text ?? e.final_text;
   const [editing, setEditing] = useState(false);
@@ -79,7 +77,7 @@ function Item({ e, query, edge, group, onChange, deleting }: { e: Entry; query: 
     <li className={"hrow" + edge} ref={li} style={{ animationDelay: `${group * 70}ms` }}>
       <div className="hrow-when">
         <span className="hrow-time">{new Date(e.created_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span>
-        {e.app && <span className="app-tile" aria-hidden="true" title={e.app}>{appInitial(e.app)}</span>}
+        {e.app && <span title={e.app}><AppLogo app={e.app} /></span>}
       </div>
       <div className="hrow-body">
         <p className="hrow-text"><Marked text={text} query={query} /></p>
@@ -198,6 +196,7 @@ export function HistoryPage({ settings, available, dbError, openPrivacy, tryIt }
   const [stats, setStats] = useState<Stats | null>(null);
   const [loaded, setLoaded] = useState(false);
   const { list, deleting } = useRefocus(items);
+  useAppLogos([...(stats?.apps ?? []), ...items.flatMap((e) => e.app ?? [])], items);
   const load = useCallback(async (more = false) => {
     if (!available) return;
     try {
@@ -260,7 +259,7 @@ export function HistoryPage({ settings, available, dbError, openPrivacy, tryIt }
           <div className="chips" role="group" aria-label="Show">
             <div className="seg">{times.map(([v, label]) => <button key={v} className={show === v ? "on" : ""} aria-pressed={show === v} onClick={() => setShow(v)}>{label}</button>)}</div>
             {filters.length > 0 && <span className="chips-rule" />}
-            {filters.map(([v, label]) => <button key={v} className={"fchip" + (show === v ? " on" : "")} aria-pressed={show === v} onClick={() => setShow(v)}>{label}</button>)}
+            {filters.map(([v, label]) => <button key={v} className={"fchip" + (show === v ? " on" : "")} aria-pressed={show === v} onClick={() => setShow(v)}>{v.startsWith("app:") && <AppLogo app={v.slice(4)} />}{label}</button>)}
           </div>
         )}
         {!loaded ? <SkeletonRows /> : items.length === 0 ? (

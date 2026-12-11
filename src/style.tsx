@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { PageTop } from "./hero";
 import { invoke } from "@tauri-apps/api/core";
-import { Banner, Empty, focusField, Icon, ListHead, listArrows, NoMatch, SearchBox, Switch, toast, useRefocus } from "./ui";
+import { AppLogo, appName, Banner, Empty, focusField, Icon, ListHead, listArrows, NoMatch, SearchBox, Switch, toast, useAppLogos, useRefocus } from "./ui";
 
 export type StyleRule = { app: string; style: string };
 export type CustomStyle = { written_forms: boolean; expand_contractions: boolean; shorten_phrases: boolean; drop_hedges: boolean; final_stop: "keep" | "always" | "never" };
@@ -36,7 +36,8 @@ export function StylePage({ settings, save, cleanOn, top, clean }: { settings: S
   }, [tryText, settings.style_custom]);
 
   const rules = settings.style_rules;
-  const shown = rules.filter((r) => !query || r.app.toLowerCase().includes(query.toLowerCase()));
+  const shown = rules.filter((r) => !query || `${appName(r.app)} ${r.app}`.toLowerCase().includes(query.toLowerCase()));
+  useAppLogos(rules.map((r) => r.app), rules);
   const { list, deleting } = useRefocus(shown);
   const addRule = async () => {
     const a = app.trim();
@@ -90,9 +91,9 @@ export function StylePage({ settings, save, cleanOn, top, clean }: { settings: S
         ) : (
           <ul className="entries lrows" ref={list} onKeyDown={listArrows}>
             {shown.map((r) => (
-              <li key={r.app} className="lrow">
-                <span className="ltile app" aria-hidden="true">{r.app.replace(/\.exe$/i, "").slice(0, 1).toUpperCase()}</span>
-                <div className="lmain"><span className="lwords"><b>{r.app}</b></span></div>
+              <li key={r.app} className="lrow" aria-label={`${appName(r.app)}, ${r.app}`}>
+                <span className="ltile" aria-hidden="true"><AppLogo app={r.app} /></span>
+                <div className="lmain"><span className="lwords"><b>{appName(r.app)}</b></span><span className="ldetails">{r.app}</span></div>
                 <select aria-label={`Style for ${r.app}`} value={r.style} onChange={(e) => save({ style_rules: rules.map((x) => x.app === r.app ? { ...x, style: e.target.value } : x) })}>
                   {STYLES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>

@@ -597,7 +597,6 @@ textarea.over { border-color: var(--et-red); }
 .tag { padding: 1px 8px; border-radius: 9999px; font-size: 11px; font-weight: 600; color: #fff; background: var(--et-accent); }
 .tag.quiet { color: var(--et-text-2); background: var(--et-surface-raised); border: 1px solid var(--et-border); }
 .style-card .example { font-size: 13px; color: var(--et-text-1); border-top: 1px solid var(--et-border); padding-top: 8px; }
-.ltile.app { font-size: 13px; font-weight: 700; }
 .field-label { display: block; margin: 14px 0 8px; font-size: 10.5px; line-height: 14px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--et-text-4); }
 .try-box { height: 80px; }
 .try-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 12px; }
@@ -922,7 +921,9 @@ a { color: var(--et-accent-text); text-underline-offset: 3px; }
 .versus b { font-weight: 500; text-align: right; color: var(--et-text-2); font-variant-numeric: tabular-nums; }
 .day-card li { grid-template-columns: 72px minmax(0, 1fr) auto; column-gap: 20px; padding: 16px 24px; }
 .day-app { display: flex; align-items: center; gap: 8px; height: 21px; font-size: 13px; color: var(--et-text-3); white-space: nowrap; }
-.day-app img, .day-app .app-tile { width: 18px; height: 18px; flex: none; }
+.app-logo { display: block; width: 20px; height: 20px; }
+.ltile .app-tile { background: none; box-shadow: none; font-size: 13px; }
+.day-app > :last-child, .fchip > :first-child { width: 18px; height: 18px; flex: none; }
 
 /* History: count and buttons beside the title; one Export button; the three time spans as one control */
 .title-row.dated { flex-wrap: wrap; }
@@ -937,6 +938,7 @@ a { color: var(--et-accent-text); text-underline-offset: 3px; }
 .export-menu span { font-size: 12px; color: var(--et-text-3); }
 .chips { align-items: center; flex-wrap: wrap; }
 .chips .seg { flex: none; margin: 0; }
+.fchip { display: inline-flex; align-items: center; gap: 8px; }
 .chips-rule { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--et-border-strong); }
 
 /* Insights: the average beside the bars, and this week as a short list of days */
