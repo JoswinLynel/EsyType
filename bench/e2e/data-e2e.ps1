@@ -74,7 +74,7 @@ try {
   Launch
   # ---- History export ----
   Page 'History'
-  Click 'Export CSV'; Click 'Export JSON'
+  Click 'Export'; Click 'Export CSV'; Click 'Export'; Click 'Export JSON'
   $csv = Newest '*.csv'; $json = Newest '*.json'
   $rows = @(Get-Content $csv.FullName | Select-Object -Skip 1)
   Check 'History export CSV: header and both dictations' ($rows.Count -eq 2 -and (Get-Content $csv.FullName -First 1) -match 'time,text,inserted,original') $csv.Name
@@ -82,7 +82,7 @@ try {
   Check 'History export JSON: both dictations' (@($list).Count -eq 2) $json.Name
   Set-Val (Find-El $root 'Search history' $CT::Edit) 'kiwis'; Start-Sleep 1.5
   Check 'Export says it saves only the search results' (Has 'the 1 dictation matching your search') ''
-  Click 'Export CSV'
+  Click 'Export'; Click 'Export CSV'
   Check 'Searched export has only the match' (@(Get-Content (Newest '*.csv').FullName | Select-Object -Skip 1).Count -eq 1) ''
   Check 'History page links to the privacy settings' ([bool](Find-El $root 'Privacy settings')) ''
   # ---- Data and privacy ----

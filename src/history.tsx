@@ -171,6 +171,23 @@ const dayLabel = (ms: number) => {
   return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 };
 
+/** One Export button that opens to CSV and JSON. Esc, or leaving it, closes it. */
+function ExportMenu({ disabled, run }: { disabled: boolean; run: (format: "csv" | "json") => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const close = () => { setOpen(false); box.current?.querySelector("button")?.focus(); };
+  // hasFocus: a screen reader's press makes the window lose focus for a moment, and the menu must still be there for it
+  return (
+    <span className="export" ref={box} onBlur={(e) => { if (document.hasFocus() && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
+      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); close(); } }}>
+      <button className="btn sm" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>Export<Icon name="down" size={14} /></button>
+      {open && <span className="export-menu">
+        {(["csv", "json"] as const).map((f, i) => <button key={f} autoFocus={i === 0} aria-label={`Export ${f.toUpperCase()}`} onClick={() => { close(); run(f); }}>{f.toUpperCase()}<span>{f === "csv" ? "for Excel" : "for other apps"}</span></button>)}
+      </span>}
+    </span>
+  );
+}
+
 export function HistoryPage({ settings, available, dbError, openPrivacy, tryIt }: {
   settings: HistorySettings; available: boolean; dbError: string | null; openPrivacy: () => void; tryIt: () => void;
 }) {
@@ -205,8 +222,11 @@ export function HistoryPage({ settings, available, dbError, openPrivacy, tryIt }
   const chips = stats && stats.dictations > 0 ? <>
     {stats.not_inserted > 0 && <button className="hero-chip act" onClick={() => setShow("failed")}>{stats.not_inserted} not inserted</button>}
   </> : undefined;
-  const filters: [Show, string][] = [["", "All"], ["today", "Today"], ["week", "This week"],
-    ...(stats && stats.not_inserted > 0 ? [["failed", "Not inserted"] as [Show, string]] : []),
+  const exportAs = async (format: "csv" | "json") => {
+    try { const r = await invoke<{ path: string; count: number }>("history_export", { query, format }); exported(r.path); } catch (e) { toastError(e); }
+  };
+  const times: [Show, string][] = [["", "All"], ["today", "Today"], ["week", "This week"]];
+  const filters: [Show, string][] = [...(stats && stats.not_inserted > 0 ? [["failed", "Not inserted"] as [Show, string]] : []),
     ...(stats?.apps ?? []).map((a) => [`app:${a}`, appName(a)] as [Show, string])];
   // One flat list (the keyboard and the refocus after a delete work along it); each day starts with a heading row
   // and its dictations are drawn as one card.
@@ -223,26 +243,23 @@ export function HistoryPage({ settings, available, dbError, openPrivacy, tryIt }
 
   return (
     <div className="history">
-      <PageTop id="history" title="History" hero={{ headline: ["Everything you’ve ", "said", ", kept on this PC."], glow: "var(--et-glow-history)",
+      <PageTop id="history" title="History"
+        note={stats && <><span>{`${n(stats.dictations, "dictation", "dictations")}, ${n(stats.words, "word", "words")}`}</span> · <a href="#" onClick={(e) => { e.preventDefault(); openPrivacy(); }}>Privacy settings</a></>}
+        tools={available && <>
+          <ExportMenu disabled={total === 0} run={exportAs} />
+          <button className="btn sm danger" aria-label="Delete all history" disabled={!stats || stats.dictations === 0} onClick={clearAll}>Delete all</button>
+        </>}
+        hero={{ headline: ["Everything you’ve ", "said", ", kept on this PC."], glow: "var(--et-glow-history)",
         message: "Your dictations, stored only on this PC for as long as you choose. Audio is never saved.", actions: chips }} />
       {!available ? (
         <Banner tone="red">History is unavailable{dbError ? `: ${dbError}` : "."} Dictation still works normally.</Banner>
       ) : <>
-        <div className="summary-row">
-          <span className="small">{stats ? `${n(stats.dictations, "dictation", "dictations")} · ${n(stats.words, "word", "words")}` : ""}
-            {settings.history_enabled ? "" : " · History is off: new dictations are not saved."} <a href="#" onClick={(e) => { e.preventDefault(); openPrivacy(); }}>Privacy settings</a></span>
-          <span className="row">
-            {(["csv", "json"] as const).map((f) => (
-              <button key={f} className="btn sm tool" aria-label={`Export ${f.toUpperCase()}`} disabled={total === 0} onClick={async () => {
-                try { const r = await invoke<{ path: string; count: number }>("history_export", { query, format: f }); exported(r.path); } catch (e) { toastError(e); }
-              }}><Icon name="export" size={14} />{f.toUpperCase()}</button>
-            ))}
-            <button className="btn sm danger" aria-label="Delete all history" disabled={!stats || stats.dictations === 0} onClick={clearAll}>Delete all</button>
-          </span>
-        </div>
+        {!settings.history_enabled && <p className="small history-off">History is off: new dictations are not saved.</p>}
         <SearchBox label="Search history" placeholder="Search" value={query} onChange={setQuery} />
         {stats && stats.dictations > 0 && (
           <div className="chips" role="group" aria-label="Show">
+            <div className="seg">{times.map(([v, label]) => <button key={v} className={show === v ? "on" : ""} aria-pressed={show === v} onClick={() => setShow(v)}>{label}</button>)}</div>
+            {filters.length > 0 && <span className="chips-rule" />}
             {filters.map(([v, label]) => <button key={v} className={"fchip" + (show === v ? " on" : "")} aria-pressed={show === v} onClick={() => setShow(v)}>{label}</button>)}
           </div>
         )}

@@ -2,6 +2,24 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.13.0 (2026-12-11)
+
+The rest of the design artifact (owner, 11 Dec 2026). The wave, the "Your words" block, how shortcuts are written, the recording pill and the meeting prompt are unchanged.
+
+- **Download:** `download/EsyType_0.13.0_x64-setup.exe`, SHA-256 `179b530d8c47c29c5fd8fd3292a7d8c15022c040af9ee3205afd3e5f1523730d`. `download/latest.json` says 0.13.0, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.13.0](https://github.com/JoswinLynel/EsyType/releases/tag/v0.13.0). The release program needs no Visual C++ runtime DLL.
+- **Tests:** unit 89/89 (5 skipped by design); firstrun 34/34, polish 25/25, navigation 19/19, home 12/12, insights 16/16, theme 67/67 (AA contrast in both themes), settings-recovery 10/10, history-ui 37/37 and data 27/27. After the other suites had run, the Export menu was fixed so that a screen reader can press CSV and JSON; only data was repeated after that. The dictation, typing and meeting suites were not repeated, because those parts are unchanged.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
+
+- **Glow behind the window:** soft blue at the top left and amber at the bottom right, in both themes. The sidebar and cards are see-through and take its colour; cards have a light sheen at the top.
+- **Dictation:** each dictation ends with its program's name and icon. The icon is read from the program on this PC and kept in EsyType's data folder (`app-icons`) so it still shows when the program is closed; Delete all in History and "Delete all EsyType data" remove it. A program whose icon cannot be found shows its first letter. Speed shows Speaking and Typing as two labelled bars. Red banners have a small dot instead of a triangle.
+- **History:** the count, Privacy settings, one Export button (CSV or JSON) and Delete all are beside the title. All, Today and This week are one control, apart from the program filters.
+- **Insights:** "This week" is a list of days. "Average" stands beside the bars, the last day says Today, and Meetings transcribed shows the meetings kept in EsyMeet instead of a dash.
+- **Settings:** the pill glass slider and its preview use the panel's full width; the panel is lighter in light mode.
+- In dark mode the faintest text and the red are slightly lighter, so they stay readable on the see-through cards.
+- Links are the wave's blue everywhere instead of the browser's default.
+- README: the installer's SHA-256 was still 0.11.0's in 0.12.0; it is now this version's.
+- Suites: the theme suite's contrast check now counts the glow and the cards' sheen at their strongest.
+
 ## 0.12.0 (2026-12-10)
 
 A sidebar you can hide, a bigger sidebar, "Welcome back" with your name, and the switches and theme picker as in the design artifact (owner, 10 Dec 2026). The recording pill and the meeting prompt are unchanged.

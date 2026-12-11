@@ -44,7 +44,7 @@ try {
   Check 'Words dictated: the total, since the first day' ((Tile 0) -match "^$([regex]::Escape($want.words)) \| Words dictated \| since ") (Tile 0)
   Check 'Words per minute: speaking speed' ((Tile 1) -match "^$($want.wpm) \| Words per minute \| speaking, not typing") (Tile 1)
   Check 'Time saved at 40 wpm typing' ((Tile 2) -match "^$([regex]::Escape($want.saved40)) \| Time saved \| at 40 wpm typing") "$(Tile 2) / want $($want.saved40)"
-  Check 'Meetings transcribed: "—", comes with EsyMeet' ((Tile 3) -eq '— | Meetings transcribed | comes with EsyMeet') (Tile 3)
+  Check 'Meetings transcribed: the meetings kept in EsyMeet (none here)' ((Tile 3) -eq '0 | Meetings transcribed | with EsyMeet') (Tile 3)
   Click '.tile button' 'How?'
   $how = Text '.how'
   Check 'How? shows the sum' ($how -match '^Typing .+ words at 40 wpm: .+ − speaking .+ − processing .+ = .+ saved\.$' -and $how -match [regex]::Escape($want.saved40)) $how
@@ -63,6 +63,8 @@ try {
   $mini = Js "[...document.querySelectorAll('.mini-stats div')].map(d=>d.textContent.trim()).join(' | ')"
   Check 'Activity: streak, busiest day, words a day when active' ($mini -match "^3day streak \| .+busiest day \| $([regex]::Escape($want.per_active))words a day when active$") $mini
   Check 'This week: total words' ((Text '.week h2 + .small') -eq "$($want.week) words") (Text '.week h2 + .small')
+  $days = Js "document.querySelector('.week-list').getAttribute('aria-label')"; $rowsShown = Js "document.querySelectorAll('.week-list div').length"
+  Check 'This week: one row a day, Monday to today' ($rowsShown -eq ((([int](Get-Date).DayOfWeek) + 6) % 7 + 1)) "$rowsShown rows; $days"
   $kinds = Js "[...document.querySelectorAll('.kinds li')].map(l=>l.querySelector('.kind-name').textContent+'='+l.querySelector('.kind-pct').textContent).join(',')"
   $wantKinds = ($want.kinds.PSObject.Properties | Sort-Object { -$_.Value } | ForEach-Object { "$($_.Name)=$($_.Value)%" })
   Check 'This week: split by kind of app, largest first' ((@($kinds -split ',') | Sort-Object) -join ',' -eq ((@($wantKinds) | Sort-Object) -join ',')) "$kinds / want $($wantKinds -join ',')"

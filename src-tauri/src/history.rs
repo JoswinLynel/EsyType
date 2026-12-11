@@ -385,7 +385,7 @@ impl History {
     }
 
     /// For Insights: every day with dictation in the last 140 days, oldest first; words per kind of app this week
-    /// (from Monday); today's and this week's first local dates.
+    /// (from Monday); today's and this week's first local dates; meetings kept in EsyMeet.
     pub fn insights(&self) -> Result<serde_json::Value, String> {
         let mut st = self.conn.prepare("SELECT day, dictations, words, audio_ms, processing_ms FROM usage_days WHERE day >= date('now', 'localtime', '-140 days') ORDER BY day").map_err(err)?;
         let days: Vec<serde_json::Value> = st
@@ -400,7 +400,8 @@ impl History {
             .map_err(err)?
             .collect::<Result<_, _>>()
             .map_err(err)?;
-        Ok(serde_json::json!({ "days": days, "apps_week": apps, "today": today, "week_start": week }))
+        let meetings: i64 = self.conn.query_row("SELECT count(*) FROM meetings WHERE status NOT IN ('recording', 'paused')", [], |r| r.get(0)).map_err(err)?;
+        Ok(serde_json::json!({ "days": days, "apps_week": apps, "today": today, "week_start": week, "meetings": meetings }))
     }
 
     /// All-time totals, the current day streak and how many Dictionary words and snippets there are.
@@ -885,6 +886,7 @@ mod tests {
         h.meeting_progress(cut, "recording", 30_000).unwrap();
         assert_eq!(h.meetings_interrupted().unwrap(), vec![cut]);
         assert!(h.meetings_interrupted().unwrap().is_empty(), "only once");
+        assert_eq!(h.insights().unwrap()["meetings"], h.meetings_recent(10).unwrap().len(), "Insights counts the finished meetings");
         let list = h.meetings_recent(10).unwrap();
         let get = |id: i64| list.iter().find(|x| x.id == id).unwrap().clone();
         assert_eq!((get(m).status.as_str(), get(m).duration_ms, get(m).app.as_deref()), ("done", 125_000, Some("Zoom")));

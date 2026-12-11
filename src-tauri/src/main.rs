@@ -8,6 +8,7 @@ macro_rules! trace {
     };
 }
 
+mod app_icon;
 mod audio;
 mod capture;
 mod sound;
@@ -2556,9 +2557,16 @@ fn show_in_folder(path: String) -> Result<(), String> {
     std::process::Command::new("explorer.exe").arg(format!("/select,{path}")).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// The icons of these programs, for the Dictation page. Off the main thread: it may look through the running programs.
+#[tauri::command(async)]
+fn app_icons(apps: Vec<String>) -> std::collections::HashMap<String, Vec<u8>> {
+    app_icon::find(&apps)
+}
+
 #[tauri::command]
 fn history_clear(app: AppHandle) -> Result<(), String> {
     with_history(&app, |h| h.clear_all())?;
+    app_icon::clear(); // they show which programs were used
     backup::remove_safety(&backup::safety_dir()); // restore safety copies hold History text too
     Ok(())
 }
@@ -2757,6 +2765,7 @@ fn delete_all_data(app: AppHandle, models: bool) -> Result<Option<String>, Strin
             }
         }
     }
+    app_icon::clear();
     backup::remove_safety(&backup::safety_dir());
     let _ = std::fs::remove_file(pending_restore());
     for e in std::fs::read_dir(settings::data_dir()).into_iter().flatten().flatten() {
@@ -2984,7 +2993,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, update_state, update_check, update_open, problem_report, contact_send, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, app_icons, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, update_state, update_check, update_open, problem_report, contact_send, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");

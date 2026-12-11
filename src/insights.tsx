@@ -9,7 +9,7 @@ import { SkeletonRows } from "./ui";
 
 type Day = { day: string; dictations: number; words: number; audio_ms: number; processing_ms: number };
 type Usage = { words: number; audio_ms: number; processing_ms: number; dictations: number; since: string | null; streak: number };
-type Data = { days: Day[]; apps_week: { kind: string; words: number }[]; today: string; week_start: string; usage: Usage };
+type Data = { days: Day[]; apps_week: { kind: string; words: number }[]; today: string; week_start: string; usage: Usage; meetings: number };
 
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const parse = (d: string) => { const [y, m, dd] = d.split("-").map(Number); return new Date(y, m - 1, dd); };
@@ -124,7 +124,7 @@ export function InsightsPage({ settings, save }: { settings: Settings; save: (p:
         <Tile value={saved ? duration(savedMs) : "—"} label="Time saved" note={`at ${typing} wpm typing `} meter={<Split a={saved?.saved ?? 0} b={u ? u.audio_ms + u.processing_ms : 1} />}>
           <button className="link-btn" aria-expanded={how} onClick={() => setHow(!how)}>How?</button>
         </Tile>
-        <Tile value="—" label="Meetings transcribed" note="comes with EsyMeet" meter={<div className="split" aria-hidden="true" />} />
+        <Tile value={num(data.meetings)} label="Meetings transcribed" note="with EsyMeet" meter={<div className="split" aria-hidden="true" />} />
       </div>
       {how && u && saved && (
         <p className="small how" role="note">
@@ -145,7 +145,7 @@ export function InsightsPage({ settings, save }: { settings: Settings; save: (p:
             {avg > 0 && <span className="avg" style={{ bottom: `${(avg / top) * 100}%` }}><span className="avg-label">Average {num(avg)}</span></span>}
           </div>
           <div className="bars-axis" style={{ gridTemplateColumns: `repeat(${range}, minmax(0, 1fr))` }} aria-hidden="true">
-            {span.map((d, i) => <span key={i}>{range === 7 ? weekday(d) : i % every === 0 ? dayMonth(d) : ""}</span>)}
+            {span.map((d, i) => <span key={i}>{i === range - 1 ? "Today" : range === 7 ? weekday(d) : i % every === 0 ? dayMonth(d) : ""}</span>)}
           </div>
         </div>
       </section>
@@ -173,12 +173,9 @@ export function InsightsPage({ settings, save }: { settings: Settings; save: (p:
         <section className="panel week">
           <h2>This week</h2>
           <p className="small">{num(weekTotal)} words</p>
-          <div className="week-bars" role="img" aria-label={`This week: ${week.map((d, i) => `${weekday(d)} ${num(weekWords[i])}`).join(", ")}.`}>
-            {week.map((d, i) => (
-              <div key={i} className={"week-day" + (key(d) === data.today ? " today" : "")}>
-                <span className="week-bar"><i style={{ height: `${(weekWords[i] / weekTop) * 100}%` }} /></span>
-                <span aria-hidden="true">{weekday(d).slice(0, 1)}</span>
-              </div>
+          <div className="week-list" role="img" aria-label={`This week: ${week.filter((d) => d <= today).map((d, i) => `${weekday(d)} ${num(weekWords[i])}`).join(", ")}.`}>
+            {week.filter((d) => d <= today).map((d, i) => (
+              <div key={i}>{weekday(d)}<i style={{ width: `${(weekWords[i] / weekTop) * 100}%` }} /><b>{num(weekWords[i])}</b></div>
             ))}
           </div>
           <h3 className="kinds-title">By kind of app</h3>

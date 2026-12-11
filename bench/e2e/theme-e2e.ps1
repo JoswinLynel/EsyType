@@ -87,7 +87,10 @@ $audit = @'
   const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
   const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
   const page = num(getComputedStyle(document.body).backgroundColor);
-  const behind = (el) => { const layers = []; for (let e = el; e && e !== document.documentElement; e = e.parentElement) { const c = num(getComputedStyle(e).backgroundColor); if (c && c[3] > 0) { layers.push(c); if (c[3] >= 1) break; } }
+  // the window's glow at its strongest, blue and amber, and a card's sheen at its brightest: the worst case counts
+  const token = (v) => { const d = document.createElement('i'); d.style.color = `var(${v})`; document.body.appendChild(d); const c = num(getComputedStyle(d).color); d.remove(); return c; };
+  const pages = [page, over(token('--et-glow-1'), page), over(token('--et-glow-2'), page)];
+  const behind = (el, page) => { const layers = []; for (let e = el; e && e !== document.documentElement; e = e.parentElement) { const c = num(getComputedStyle(e).backgroundColor); const sheen = getComputedStyle(e).backgroundImage.match(/^linear-gradient\(160deg, (rgba?\([^)]+\))/); if (sheen) layers.push(num(sheen[1])); if (c && c[3] > 0) { layers.push(c); if (c[3] >= 1) break; } }
     let bg = page; for (let i = layers.length - 1; i >= 0; i--) bg = over(layers[i], bg); return bg; };
   const out = []; let checked = 0, darkLeft = [];
   const lightTheme = !matchMedia('(prefers-color-scheme: dark)').matches;
@@ -100,9 +103,9 @@ $audit = @'
     const r = el.getBoundingClientRect(); if (!r.width || !r.height) continue;
     const st = getComputedStyle(el); if (st.visibility === 'hidden' || st.display === 'none') continue;
     let op = 1; for (let e = el; e; e = e.parentElement) op *= Number(getComputedStyle(e).opacity); if (op < 0.99) continue; // fading or disabled-looking
-    const bg = behind(el); const fg0 = num(st.color); if (!fg0) continue; const fg = over(fg0, bg);
+    const fg0 = num(st.color); if (!fg0) continue;
     const size = parseFloat(st.fontSize), bold = Number(st.fontWeight) >= 700; const large = size >= 24 || (bold && size >= 18.66);
-    const rq = large ? 3 : 4.5, k = ratio(fg, bg); checked++;
+    const rq = large ? 3 : 4.5, k = Math.min(...pages.map((p) => { const bg = behind(el, p); return ratio(over(fg0, bg), bg); })); checked++;
     if (k < rq) out.push({ text: n.textContent.trim().slice(0, 40), ratio: Math.round(k * 100) / 100, need: rq });
   }
   if (lightTheme) for (const el of document.querySelectorAll('body *')) {

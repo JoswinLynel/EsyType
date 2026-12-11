@@ -17,6 +17,7 @@ const PATHS: Record<string, ReactNode> = {
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8v.01" /></>,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4v.3M12 16.5v.01" /></>,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  down: <path d="M6 9l6 6 6-6" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   search: <><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></>,
@@ -188,7 +189,7 @@ export function ToastHost() {
 export function Banner({ tone, children, action }: { tone: "red" | "amber" | "info"; children: ReactNode; action?: ReactNode }) {
   return (
     <div className={"banner " + tone} role={tone === "red" ? "alert" : "status"}>
-      <Icon name={tone === "info" ? "info" : "alert"} size={18} />
+      {tone === "red" ? <span className="banner-dot" aria-hidden="true" /> : <Icon name={tone === "info" ? "info" : "alert"} size={18} />}
       <div className="banner-text">{children}</div>
       {action}
     </div>

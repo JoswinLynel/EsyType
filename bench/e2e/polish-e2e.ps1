@@ -142,9 +142,9 @@ try {
   function Xs($names) { $names | ForEach-Object { (Find-El $root $_ $CT::Button).Current.BoundingRectangle.X } }
   Go 'Dictionary'; $d = Xs 'Import', 'Export CSV', 'Export JSON', 'Delete all'
   Go 'Snippets'; $sn = Xs 'Import', 'Export CSV', 'Export JSON', 'Delete all'
-  Go 'History'; $hi = Xs 'Export CSV', 'Export JSON', 'Delete all history'
+  Go 'History'; $hi = Xs 'Export', 'Delete all history'
   $ordered = { param($x) for ($i = 1; $i -lt $x.Count; $i++) { if ($x[$i] -le $x[$i - 1]) { return $false } }; $true }
-  Check 'Toolbars: Import, Export CSV, Export JSON, then Delete all' ((& $ordered $d) -and (& $ordered $sn) -and (& $ordered $hi)) "dict $($d -join ','); snip $($sn -join ','); hist $($hi -join ',')"
+  Check 'Toolbars: Import, Export CSV, Export JSON, then Delete all (History: Export, Delete all)' ((& $ordered $d) -and (& $ordered $sn) -and (& $ordered $hi)) "dict $($d -join ','); snip $($sn -join ','); hist $($hi -join ',')"
   Go 'Scratchpad'
   Check 'Scratchpad: Delete all notes in the list heading, above the notes' ((Find-El $root 'Delete all notes' $CT::Button).Current.BoundingRectangle.Y -lt (Rows)[0].Current.BoundingRectangle.Y) ''
 

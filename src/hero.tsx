@@ -87,15 +87,18 @@ function FoldSwitch({ on, set }: { on: boolean; set: (on: boolean) => void }) {
   return <button className={"switch hero-switch" + (on ? " on" : "")} role="switch" aria-checked={on} aria-label="Show the banner" title={on ? "Fold the banner away" : "Show the banner"} onClick={() => set(!on)}><i /></button>;
 }
 
-/** A page's title row and its hero. `id` remembers the fold; `foldable` is false on Dictation. */
-export function PageTop({ id, title, hero, foldable = true }: { id: string; title?: string; hero: HeroSpec; foldable?: boolean }) {
+/** A page's title row and its hero. `id` remembers the fold; `foldable` is false on Dictation. `note` is quiet text
+ * beside the title and `tools` the page's buttons at the right of it. */
+export function PageTop({ id, title, note, tools, hero, foldable = true }: { id: string; title?: string; note?: ReactNode; tools?: ReactNode; hero: HeroSpec; foldable?: boolean }) {
   const [folded, setFolded] = useFold(id);
   const open = !foldable || !folded;
   return (
     <>
       {title && (
-        <header className="page-head title-row">
+        <header className={"page-head title-row" + (note || tools ? " dated" : "")}>
           <h1 className="display">{title}</h1>
+          {note && <span className="title-date">{note}</span>}
+          {tools && <span className="title-tools">{tools}</span>}
           {foldable && !open && <span className="hero-pill"><Wave bar={3} gap={3} hint={10} /><FoldSwitch on={false} set={(on) => setFolded(!on)} /></span>}
         </header>
       )}
