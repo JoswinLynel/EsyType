@@ -2,6 +2,17 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.13.2 (2026-12-11)
+
+Fixes dictation into EsyType's own Scratchpad sometimes not being typed into the note (known fault of 0.13.1).
+
+- **Download:** `download/EsyType_0.13.2_x64-setup.exe`, SHA-256 `2aae37cec346baf6945999a958c4318657f3c770a227854e402b93373e2d5b1c`. `download/latest.json` says 0.13.2, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.13.2](https://github.com/JoswinLynel/EsyType/releases/tag/v0.13.2). The release program needs no Visual C++ runtime DLL.
+- **Tests:** unit 90/90 (5 skipped by design), home 12/12 in 7 runs, scratchpad 15/15 (with Undo in a note), style 12/12, tryit 2/2. The undo suite for other programs could not run: Windows Terminal opens over its test windows on this PC. The Word, Chrome and meeting suites were not repeated.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
+
+- **Fixed:** sometimes a dictation into the Scratchpad was heard and counted but not inserted. The keyboard had been left on the WebView's accessibility helper window, where the paste key is lost. EsyType now gives the keyboard back to the page before it types, pastes or undoes in its own window; other programs are not affected.
+- The home suite now moves the keyboard to that helper window on purpose: 0.13.1 fails the check, 0.13.2 passes.
+
 ## 0.13.1 (2026-12-11)
 
 Program logos on History and Style as well (owner, 11 Dec 2026).

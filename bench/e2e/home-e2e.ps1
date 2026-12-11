@@ -15,6 +15,16 @@ public static class Hm {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on); [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr h); [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); delegate bool Each(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, Each e, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  // Puts the keyboard on the WebView's accessibility helper window, as accessibility tools sometimes do (11 Dec 2026).
+  public static bool FocusHelper(IntPtr main) {
+    IntPtr found = IntPtr.Zero; var b = new System.Text.StringBuilder(128); uint p;
+    EnumChildWindows(main, (h, l) => { GetClassName(h, b, 128); if (b.ToString() == "Chrome_RenderWidgetHostHWND") { found = h; return false; } return true; }, IntPtr.Zero);
+    if (found == IntPtr.Zero) return false;
+    uint t = GetWindowThreadProcessId(found, out p), me = GetCurrentThreadId(); AttachThreadInput(me, t, true); SetFocus(found); AttachThreadInput(me, t, false); return true;
+  }
   public static void Down(byte v) { keybd_event(v, 0, 0, UIntPtr.Zero); } public static void Up(byte v) { keybd_event(v, 0, 2, UIntPtr.Zero); }
 }
 "@
@@ -74,11 +84,12 @@ try {
   if (-not $box.Current.HasKeyboardFocus) { throw 'The note does not have the focus; no keys sent.' }
   $trace = Join-Path $Work 'home-trace.txt'; for ($k = 0; $k -lt 240 -and -not ((Get-Content $trace -Raw -ErrorAction SilentlyContinue) -match 'model ready'); $k++) { Start-Sleep -Milliseconds 250 }   # a press before the model is ready records nothing
   try { [Hm]::Down(0x11); [Hm]::Down(0x77); Start-Sleep -Milliseconds 900 } finally { [Hm]::Up(0x77); [Hm]::Up(0x11) }
+  Start-Sleep -Milliseconds 400; $helper = [Hm]::FocusHelper($h)   # the words must still reach the note
   $typed = ''; for ($i = 0; $i -lt 240 -and -not $typed; $i++) { Start-Sleep -Milliseconds 250; $typed = [string]$box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value }
   Start-Sleep 1
   $after = (Q "SELECT sum(words), sum(dictations) FROM usage_days")[0]
   $words = @($typed.Trim() -split '\s+').Count
-  Check 'History off: the dictation still adds to the totals' ($typed -match 'Congratulations' -and $after[0] -eq $before[0] + $words -and $after[1] -eq $before[1] + 1) "before $($before -join '/'), after $($after -join '/'), $words words"
+  Check 'History off: the dictation still adds to the totals' ($typed -match 'Congratulations' -and $after[0] -eq $before[0] + $words -and $after[1] -eq $before[1] + 1 -and $helper) "before $($before -join '/'), after $($after -join '/'), $words words, keyboard moved away: $helper"
   Check 'History off: no dictation text saved' ((Q "SELECT count(*) FROM transcripts")[0][0] -eq 3) ''
   Check 'Usage table holds numbers only' (((Q "SELECT group_concat(name) FROM pragma_table_info('usage_days')")[0][0]) -eq 'day,dictations,words,audio_ms,processing_ms') ''
 } catch {

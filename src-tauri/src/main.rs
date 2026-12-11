@@ -1378,6 +1378,7 @@ fn stop(app: &AppHandle) {
             let before = caret::before_cursor(d.target);
             trace!("before the cursor: {}", match before { None => "cannot read", Some(None) => "start", Some(Some(c)) if c.is_whitespace() => "space or line break", Some(Some(_)) => "a character" });
             let spaced = if caret::needs_space(before, follows, &text) { format!(" {text}") } else { text };
+            focus_own_page(&app, d.target);
             // An insertion error is reported like an unconfirmed paste: the text is kept and offered for copying.
             let (outcome, why) = match insert::insert(&spaced, d.target) {
                 Ok(o) => (o, None),
@@ -1570,7 +1571,9 @@ fn undo_allowed(app: &AppHandle) -> Result<undo::Last, String> {
         return Err("EsyType cannot tell whether you typed since, so it will not guess. Use Ctrl+Z yourself.".into());
     }
     undo::check(last.as_ref(), Instant::now(), insert::foreground(), undo::first_user_input(), &never)?;
-    Ok(last.expect("checked"))
+    let last = last.expect("checked");
+    focus_own_page(app, last.target);
+    Ok(last)
 }
 
 /// Sends the app's own Undo once, after the guards in undo::check.
@@ -1640,6 +1643,7 @@ fn paste_last(app: &AppHandle) {
     }
     let target = insert::foreground();
     pill(app, "inserting", "");
+    focus_own_page(app, target);
     match insert::insert(&text, target) {
         Ok(o @ (insert::Outcome::Pasted | insert::Outcome::Typed)) => {
             *s.last_undo.lock().unwrap() = Some(undo::Last {
@@ -2164,6 +2168,17 @@ fn apply_autostart(app: &AppHandle, on: bool) -> Result<(), String> {
     }
     let a = app.autolaunch();
     if on { a.enable() } else { a.disable() }.map_err(|e| format!("Could not change the Windows startup setting: {e}"))
+}
+
+/// Before sending keys to EsyType's own window (Scratchpad): when the focus was moved through accessibility tools, Windows
+/// can leave the keyboard on a helper window of the WebView, where key presses are lost. This gives it back to the page.
+fn focus_own_page(app: &AppHandle, target: isize) {
+    let Some(w) = app.get_webview_window("main") else { return };
+    if insert::foreground() == target && w.hwnd().is_ok_and(|h| h.0 as isize == target) {
+        let page: &tauri::Webview = w.as_ref();
+        let _ = page.set_focus();
+        std::thread::sleep(Duration::from_millis(50)); // the focus moves in WebView2's own process
+    }
 }
 
 fn show_main(app: &AppHandle) {
