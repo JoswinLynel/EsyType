@@ -53,6 +53,24 @@ Status words: **Completed** (works and tested, or for documents: written and rev
 | Dictionary (Phase 4, step 3) | **Completed in automated testing** (unit 26/26, end to end 13/13, regressions 19/19 and 10/10); engine hint measured and left opt-in; not yet used by the owner | `docs/testing/2026-11-19-dictionary.md` |
 | Clean mode (Phase 4, step 2) | **Completed in automated testing** (rules 96/96, unit 18/18, end to end 10/10, accuracy unchanged); not yet used by the owner | `docs/testing/2026-11-19-clean-mode.md` |
 
+## 0.14 reliability milestone (in progress, 12 Dec 2026)
+
+| Item | Status |
+|---|---|
+| Meeting pieces kept and retried | **Completed in automated testing** (13/13) |
+| Dictation recovery: kept recordings, Try again, crash and Quit protection | **Completed in automated testing** (13/13); Try again run end to end on 12 Dec (owner permission) |
+| Crash between transcription and typing (recording on disk until the text is saved) | **Completed in automated testing** (crash recovery 22/22: crashes at four stages, a panic, History and paste failures, History off); not tested: a real power cut |
+| Windows shutdown during transcription | **Open**: investigated, not built (owner: not yet) |
+| Usage counted once per dictation (Try again after a failed History save) | **Unit-tested**; its e2e check (crash-recovery case F) not yet run: Windows focus protection stopped the run (testing doc 8.8) |
+| Temporary recordings stored unencrypted until the text is saved | **Open**: known limitation (owner, 13 Dec) |
+| Long dictations: the end of a 2-minute recording can be skipped | **Open**: a speech-engine fault (whisper.cpp ends its last window early), shown by segment times; not fixed until the real-voice baseline (owner) |
+| Microphone lost / blocked messages, transcription time limit | **Completed in automated testing** |
+| Long dictations 2, 5, 10 min | **Measured**: one silent end-of-recording loss found with Base at 2 min; not fixed (waits for the real-voice baseline) |
+| Real-voice baseline | **Blocked on the owner**: about 15 minutes of recording with the kit |
+| Uninstaller clean-up | **Completed in automated testing** (9/9) |
+
+Details: `docs/testing/2026-12-12-reliability-0.14.md`.
+
 ## Outstanding owner checks
 
 These stay open until the owner completes them personally.

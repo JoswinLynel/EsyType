@@ -69,6 +69,8 @@ struct Shared {
     loaded: Mutex<Option<String>>,
     dictation: Mutex<Option<Dictation>>,
     busy: AtomicBool,
+    /// The recording being transcribed, until its text is back: kept on disk if EsyType quits meanwhile (0.14).
+    in_flight: Mutex<Option<Arc<Vec<f32>>>>,
     downloading: Mutex<Option<String>>,
     cancel_download: Arc<AtomicBool>,
     last: Mutex<serde_json::Value>,
@@ -260,6 +262,10 @@ fn microphone_allowed() -> bool {
         let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, PCWSTR(k.as_ptr()), windows::core::w!("Value"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut n)) };
         r.is_ok().then(|| String::from_utf16_lossy(&buf[..(n as usize / 2).saturating_sub(1)]))
     };
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("ESYTYPE_TEST_MIC_DENIED").is_some() {
+        return false; // as if Windows' privacy settings blocked the microphone (never changed by a test)
+    }
     let base = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
     [read(base), read(&format!(r"{base}\NonPackaged"))].iter().all(|v| v.as_deref() != Some("Deny"))
 }
@@ -787,34 +793,144 @@ impl Pruner {
 }
 
 /// Queues a meeting piece and saves its text as a transcript line when it is done (9.2). A piece cut mid-talk repeats
-/// the end of the one before: those words are dropped against the side's last saved line. `then` runs afterwards.
-fn queue_piece(app: &AppHandle, meeting: i64, side: usize, offset_ms: u64, p: meet_segment::Piece, then: impl FnOnce() + Send + 'static) {
+/// the end of the one before: those words are dropped against the side's last saved line before it. A piece that
+/// cannot be transcribed or saved keeps its audio in the meeting's `failed` folder for a retry (0.14), and a piece
+/// whose line is already saved (a retry) is not saved twice. `then` runs afterwards: true when the piece is done.
+fn queue_piece(app: &AppHandle, meeting: i64, side: usize, offset_ms: u64, p: meet_segment::Piece, then: impl FnOnce(bool) + Send + 'static) {
     let start_ms = offset_ms + p.start * 1000 / meet_segment::RATE as u64;
     let end_ms = start_ms + p.pcm.len() as u64 * 1000 / meet_segment::RATE as u64;
-    let (continues, after_gap, before_gap, a) = (p.continues, p.after_gap, p.before_gap, app.clone());
-    app.state::<Shared>().engine.meeting(p.pcm, &meeting_language(app), Box::new(move |r| {
-        match r {
-            Ok(text) if !text.is_empty() => {
-                let saved = with_history(&a, |h| {
-                    let prev = h.meeting_lines(meeting)?.into_iter().rev().find(|l| l.source == SIDES[side]).map(|l| l.text);
-                    let text = match (continues, prev) {
-                        (true, Some(p)) => meet_segment::stitch(&p, &text),
-                        (false, Some(p)) if after_gap => meet_segment::after_gap(&p, &text),
-                        _ => text,
-                    };
-                    let text = if before_gap { meet_segment::before_gap(&text) } else { text };
-                    if text.is_empty() { Ok(()) } else { h.meeting_line(meeting, SIDES[side], start_ms as i64, end_ms as i64, &text) }
-                });
-                if let Err(e) = saved {
-                    eprintln!("meeting line not saved: {e}");
+    let (flags, a) = ([p.continues, p.after_gap, p.before_gap], app.clone());
+    app.state::<Shared>().engine.meeting(p.pcm, &meeting_language(app), Box::new(move |r, pcm| {
+        #[cfg(feature = "e2e")]
+        let r = {
+            static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            if r.as_ref().is_ok_and(|t| !t.is_empty()) && test_fail("ESYTYPE_TEST_FAIL_PIECES", &N) { Err("test failure".to_string()) } else { r }
+        };
+        let [continues, after_gap, before_gap] = flags;
+        let done = match r {
+            Ok(text) if !text.is_empty() => with_history(&a, |h| {
+                let lines = h.meeting_lines(meeting)?;
+                if lines.iter().any(|l| l.source == SIDES[side] && l.start_ms == start_ms as i64) {
+                    return Ok(()); // saved before: a retried piece whose kept audio could not be deleted
                 }
-            }
-            Ok(_) => {}
-            Err(e) => eprintln!("meeting piece: {e}"),
+                let prev = lines.into_iter().rev().find(|l| l.source == SIDES[side] && l.start_ms < start_ms as i64).map(|l| l.text);
+                let text = match (continues, prev) {
+                    (true, Some(p)) => meet_segment::stitch(&p, &text),
+                    (false, Some(p)) if after_gap => meet_segment::after_gap(&p, &text),
+                    _ => text,
+                };
+                let text = if before_gap { meet_segment::before_gap(&text) } else { text };
+                if text.is_empty() { Ok(()) } else { h.meeting_line(meeting, SIDES[side], start_ms as i64, end_ms as i64, &text) }
+            })
+            .map_err(|e| format!("its line could not be saved: {e}")),
+            Ok(_) => Ok(()),
+            Err(e) => Err(format!("it could not be transcribed: {e}")),
+        };
+        if let Err(e) = &done {
+            let kept = keep_failed(meeting, side, start_ms, flags, &pcm).map_or_else(|k| format!("its audio could not be kept either: {k}"), |_| "its audio is kept for a retry".into());
+            support::note(&format!("A meeting piece was not transcribed: {e}; {kept}."));
         }
-        then();
+        then(done.is_ok());
         let _ = a.emit("meet-state", ());
     }));
+}
+
+/// Test builds only: ESYTYPE_TEST_CRASH_AT=<stage> ends the process at that stage of the first dictation, as a crash
+/// would: nothing after it runs. With ESYTYPE_TEST_CRASH_PANIC set it panics there instead (the stages inside the
+/// dictation's crash guard only: transcribe, insert). Stages: transcribe, insert, history, cleanup.
+fn test_crash(_stage: &str) {
+    #[cfg(feature = "e2e")]
+    if std::env::var("ESYTYPE_TEST_CRASH_AT").is_ok_and(|v| v == _stage) {
+        static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !ONCE.swap(true, Ordering::SeqCst) {
+            if std::env::var_os("ESYTYPE_TEST_CRASH_PANIC").is_some() {
+                panic!("test crash in a dictation at {_stage} (ESYTYPE_TEST_CRASH_AT)");
+            }
+            std::process::exit(3);
+        }
+    }
+}
+
+/// Test builds only: true for the first N calls, N from the environment variable `var` (a piece or dictation that fails).
+#[cfg(feature = "e2e")]
+fn test_fail(var: &str, n: &std::sync::atomic::AtomicUsize) -> bool {
+    let max = std::env::var(var).ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+    max > 0 && n.fetch_add(1, Ordering::SeqCst) < max
+}
+
+/// A meeting's pieces that could not be transcribed or saved (0.14), kept until a retry saves their line or the
+/// meeting is deleted. Named `<side>-<start ms>-<flags>.f32` (16 kHz mono f32; flags c, a, b: the Piece's continues,
+/// after_gap, before_gap, or "-").
+fn failed_dir(id: i64) -> std::path::PathBuf {
+    meeting_audio_dir().join(id.to_string()).join("failed")
+}
+
+fn keep_failed(id: i64, side: usize, start_ms: u64, flags: [bool; 3], pcm: &[f32]) -> Result<(), String> {
+    let dir = failed_dir(id);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let f: String = flags.iter().zip(['c', 'a', 'b']).map(|(on, c)| if *on { c } else { '-' }).collect();
+    let path = dir.join(format!("{}-{start_ms:010}-{f}.f32", SIDES[side]));
+    let tmp = path.with_extension("part");
+    std::fs::write(&tmp, pcm.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
+}
+
+/// A failed piece on disk: its file, side (index into SIDES), start (ms into the meeting), length (ms) and flags.
+struct Failed {
+    path: std::path::PathBuf,
+    side: usize,
+    start_ms: u64,
+    len_ms: u64,
+    flags: [bool; 3],
+}
+
+fn failed_pieces(id: i64) -> Vec<Failed> {
+    let mut out: Vec<Failed> = std::fs::read_dir(failed_dir(id)).into_iter().flatten().flatten().filter_map(|e| {
+        let name = e.file_name().to_str()?.strip_suffix(".f32")?.to_string();
+        let mut it = name.split('-');
+        let side_name = it.next()?;
+        let side = SIDES.iter().position(|s| *s == side_name)?;
+        let start_ms = it.next()?.parse().ok()?;
+        let f: Vec<char> = it.collect::<Vec<_>>().join("-").chars().collect();
+        let flags = [f.first() == Some(&'c'), f.get(1) == Some(&'a'), f.get(2) == Some(&'b')];
+        let len_ms = e.metadata().ok()?.len() / 4 * 1000 / meet_segment::RATE as u64;
+        Some(Failed { path: e.path(), side, start_ms, len_ms, flags })
+    }).collect();
+    out.sort_by_key(|f| (f.start_ms, f.side));
+    out
+}
+
+/// Queues a meeting's failed pieces again (Retry, and at start-up). Each one's file goes once its line is saved; one
+/// that fails again stays. Returns how many were queued.
+fn retry_failed(app: &AppHandle, id: i64) -> usize {
+    let pieces = failed_pieces(id);
+    for f in &pieces {
+        let Ok(b) = std::fs::read(&f.path) else { continue };
+        let pcm = b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let [continues, after_gap, before_gap] = f.flags;
+        let p = meet_segment::Piece { start: 0, pcm, continues, after_gap, before_gap };
+        let path = f.path.clone();
+        queue_piece(app, id, f.side, f.start_ms, p, move |ok| {
+            if ok {
+                let _ = std::fs::remove_file(&path);
+                let _ = std::fs::remove_dir(failed_dir(id)); // only when empty, likewise the meeting's folder
+                let _ = std::fs::remove_dir(meeting_audio_dir().join(id.to_string()));
+            }
+        });
+    }
+    pieces.len()
+}
+
+/// Deletes a meeting folder's recorded parts, and the folder when nothing else is in it: failed pieces stay.
+fn remove_parts(dir: &std::path::Path) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with("part-") {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
 }
 
 /// Records a part of a session (a Start or a Resume), cutting each side into pieces at pauses (meet_segment) and
@@ -838,7 +954,7 @@ fn record_part(app: &AppHandle, id: i64, part: u32, offset: Duration, echo: Arc<
         let mut mic_at = 0u64;
         let queue = |i: usize, p: meet_segment::Piece| {
             let (start, pr) = (p.start, pruner.clone());
-            queue_piece(&app, id, i, offset_ms, p, move || pr.done(i, start));
+            queue_piece(&app, id, i, offset_ms, p, move |_| pr.done(i, start)); // a failed piece keeps its own copy
         };
         let check = |p: meet_segment::Piece, pc: &meet_echo::Envelope| {
             let score = meet_echo::score(p.start, &p.pcm, pc);
@@ -898,7 +1014,8 @@ fn leftover_pieces(part: &std::path::Path, side: &str) -> Vec<(u64, Vec<f32>)> {
 }
 
 /// After a crash (9.2): transcribes the audio left in interrupted sessions' folders, skipping what each side already
-/// has saved, then deletes the folders. Waits for the speech model. Nothing is lost and nothing is doubled.
+/// has saved or kept as failed, then deletes the parts. Then retries the failed pieces kept (0.14). Waits for the speech
+/// model. Nothing is lost and nothing is doubled. The folder of a meeting no longer in the database is deleted.
 fn finish_leftovers(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
@@ -913,18 +1030,28 @@ fn finish_leftovers(app: &AppHandle) {
             std::thread::sleep(Duration::from_millis(500));
         }
         for (id, dir) in folders {
+            match with_history(&app, |h| h.meeting_exists(id)) {
+                Ok(true) => {}
+                Ok(false) => {
+                    let _ = std::fs::remove_dir_all(&dir); // deleted, or expired: its audio goes too
+                    continue;
+                }
+                Err(_) => continue, // the database is unavailable: the audio waits for a later start
+            }
             let left = Arc::new(std::sync::atomic::AtomicUsize::new(1)); // 1 until every piece is queued
             let tidy = {
                 let (left, dir) = (left.clone(), dir.clone());
-                move || {
+                move |_| {
                     if left.fetch_sub(1, Ordering::SeqCst) == 1 {
-                        let _ = std::fs::remove_dir_all(&dir);
+                        remove_parts(&dir);
                         trace!("meeting leftovers transcribed");
                     }
                 }
             };
+            let failed = failed_pieces(id);
             // parts in time order, each with where it starts in the meeting and where the next one does
-            let mut parts: Vec<(u64, std::path::PathBuf)> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir())
+            let mut parts: Vec<(u64, std::path::PathBuf)> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path())
+                .filter(|p| p.is_dir() && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("part-")))
                 .map(|p| (std::fs::read_to_string(p.join("offset_ms")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0), p))
                 .collect();
             parts.sort();
@@ -937,6 +1064,9 @@ fn finish_leftovers(app: &AppHandle) {
                 }
                 for (i, file) in ["mic", "system"].iter().enumerate() {
                     let done_ms = with_history(&app, |h| h.meeting_done_until(id, SIDES[i], offset_ms as i64, until)).unwrap_or(0).max(0) as u64;
+                    // a piece kept as failed is retried from its own copy, not transcribed again from the part
+                    let kept_ms = failed.iter().filter(|f| f.side == i && f.start_ms >= offset_ms && (f.start_ms as i64) < until).map(|f| f.start_ms + f.len_ms).max().unwrap_or(0);
+                    let done_ms = done_ms.max(kept_ms);
                     let skip = done_ms.saturating_sub(offset_ms) * meet_segment::RATE as u64 / 1000; // already transcribed
                     let mut seg = meet_segment::Segmenter::default();
                     let mut out = Vec::new();
@@ -953,7 +1083,10 @@ fn finish_leftovers(app: &AppHandle) {
                     }
                 }
             }
-            tidy();
+            tidy(true);
+            if retry_failed(&app, id) > 0 {
+                trace!("failed meeting pieces retried");
+            }
         }
     });
 }
@@ -1050,7 +1183,8 @@ fn meet_resume(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Stop: the capture ends, the session is saved with its length, and its temporary audio is deleted.
+/// Stop: the capture ends, the session is saved with its length, and its temporary audio is deleted (pieces that
+/// failed are kept for a retry).
 #[tauri::command]
 fn meet_stop(app: AppHandle) -> Result<(), String> {
     let shared = app.state::<Shared>();
@@ -1060,7 +1194,7 @@ fn meet_stop(app: AppHandle) -> Result<(), String> {
         c.stop();
     }
     let result = with_history(&app, |h| h.meeting_finish(s.id, ms));
-    let _ = std::fs::remove_dir_all(meeting_audio_dir().join(s.id.to_string()));
+    remove_parts(&meeting_audio_dir().join(s.id.to_string())); // failed pieces stay for a retry
     trace!("meeting stopped");
     let asking = std::mem::take(&mut shared.meet.lock().unwrap().asking);
     if asking {
@@ -1100,8 +1234,27 @@ fn meet_state(app: AppHandle) -> serde_json::Value {
         "status": if s.capture.is_some() { "recording" } else { "paused" },
         "id": s.id, "app": s.app, "elapsed_ms": s.elapsed().as_millis() as u64,
         "you": src(0), "others": src(1),
-        "lines": lines, "behind": shared.engine.meeting_backlog(), "echo": s.echo.load(Ordering::SeqCst),
+        "lines": lines, "behind": shared.engine.meeting_backlog(), "echo": s.echo.load(Ordering::SeqCst), "failed": failed_pieces(s.id).len(),
     })
+}
+
+/// The EsyMeet page: per meeting, the pieces not transcribed yet (0.14), as (side, start ms, length ms).
+#[tauri::command]
+fn meet_failed() -> std::collections::HashMap<i64, Vec<(&'static str, u64, u64)>> {
+    std::fs::read_dir(meeting_audio_dir()).into_iter().flatten().flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<i64>().ok())
+        .map(|id| (id, failed_pieces(id).iter().map(|f| (SIDES[f.side], f.start_ms, f.len_ms)).collect::<Vec<_>>()))
+        .filter(|(_, v)| !v.is_empty())
+        .collect()
+}
+
+/// The EsyMeet page's Retry: transcribes a meeting's failed pieces again, behind any dictation. Returns how many.
+#[tauri::command]
+fn meet_retry(app: AppHandle, id: i64) -> Result<usize, String> {
+    if app.state::<Shared>().loaded.lock().unwrap().is_none() {
+        return Err("No speech model is ready yet.".into());
+    }
+    Ok(retry_failed(&app, id))
 }
 
 /// The EsyMeet page: a past meeting's transcript.
@@ -1241,18 +1394,25 @@ fn start(app: &AppHandle, mode: Mode, pressed: Instant) {
         hide_pill_after(app, 3500);
         return;
     }
+    if !microphone_allowed() {
+        pill(app, "error", "Windows is blocking the microphone. Allow it in Settings > Privacy & security > Microphone.");
+        hide_pill_after(app, 6000);
+        return;
+    }
     let target = insert::foreground();
     let hands_free = if matches!(mode, Mode::Toggle) { "hands-free" } else { "" };
     pill(app, "listening", hands_free); // the same shape as the recording pill, so it does not jump when sound starts
     let mic = s.settings.lock().unwrap().mic.clone();
-    let (a1, a2) = (app.clone(), app.clone());
+    let (a1, a2, a3) = (app.clone(), app.clone(), app.clone());
     {
         let st = s.settings.lock().unwrap();
         if st.sound_start {
             sound::play(true, st.sound_volume as f32 / 100.0);
         }
     }
-    match audio::start(mic, move |l| { let _ = a1.emit_to("pill", "level", l); }, move || pill(&a2, "recording", hands_free)) {
+    // The microphone failing (unplugged) ends the dictation: what it recorded is transcribed.
+    let lost = move || { std::thread::spawn(move || stop(&a3)); };
+    match audio::start(mic, move |l| { let _ = a1.emit_to("pill", "level", l); }, move || pill(&a2, "recording", hands_free), lost) {
         Ok(recording) => {
             if recording.fell_back {
                 trace!("microphone fallback");
@@ -1313,12 +1473,38 @@ fn stop(app: &AppHandle) {
     pill(app, "processing", "");
     let app = app.clone();
     std::thread::spawn(move || {
+        let lost = d.recording.lost.clone();
+        let pcm = d.recording.finish();
+        let lost = lost.lock().ok().and_then(|l| l.clone());
+        dictate(&app, pcm, Job { target: d.target, started: d.started, exe: d.exe, program: d.program }, lost.is_some(), None);
+    });
+}
+
+/// What a dictation's text is for. `target` 0: a kept recording tried again, whose text is copied, not typed.
+struct Job {
+    target: isize,
+    started: Instant,
+    exe: Option<String>,
+    program: Option<String>,
+}
+
+/// The second half of a dictation, and Try again (`retry`: the kept recording's file): transcribes the recording, tidies
+/// the text, types it and saves it. A recording that could not be transcribed (the engine failing, stuck or crashing
+/// included) is kept on disk for Try again (0.14). `busy` is cleared whatever happens. `lost`: the microphone failed.
+fn dictate(app: &AppHandle, pcm: Result<Vec<f32>, String>, d: Job, lost: bool, retry: Option<std::path::PathBuf>) {
         let s = app.state::<Shared>();
         let mut save = None;
         let mut style_used: Option<String> = None;
+        let pcm = pcm.map(Arc::new);
+        if let Ok(p) = &pcm {
+            *s.in_flight.lock().unwrap() = Some(p.clone());
+        }
+        // The recording stays on disk until its words are safe, so a crash at any stage leaves it for Try again at the
+        // next start (recover_dictations). None if it could not be written: then it is only kept in memory, as before.
+        let active = pcm.as_ref().ok().and_then(|p| begin_dictation(p, retry.as_deref()));
         #[allow(clippy::type_complexity)]
-        let result = (|| -> Result<Option<(String, insert::Outcome, f64, f64, Option<String>, Option<String>)>, String> {
-            let pcm = d.recording.finish()?;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (|| -> Result<Option<(String, insert::Outcome, f64, f64, Option<String>, Option<String>)>, String> {
+            let pcm = pcm.as_ref().map_err(|e| e.clone())?;
             let audio_s = pcm.len() as f64 / 16000.0;
             let t = Instant::now();
             let hint = if s.settings.lock().unwrap().dictionary_hint { s.dict.lock().unwrap().hint().to_string() } else { String::new() };
@@ -1328,7 +1514,25 @@ fn stop(app: &AppHandle) {
                 let multilingual = s.loaded.lock().unwrap().as_deref().and_then(models::find).is_some_and(|m| m.languages != "English");
                 if multilingual { (st.language.clone(), st.translate) } else { ("en".to_string(), false) }
             };
-            let (raw, heard) = s.engine.transcribe(pcm, &hint, &lang, translate)?;
+            #[cfg(feature = "e2e")]
+            {
+                static FAIL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                static PANIC: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                if let Some(secs) = std::env::var("ESYTYPE_TEST_SLOW_DICTATION_SECS").ok().and_then(|v| v.parse().ok()) {
+                    std::thread::sleep(Duration::from_secs(secs)); // an engine that takes its time (Quit while transcribing)
+                }
+                if test_fail("ESYTYPE_TEST_PANIC_DICTATION", &PANIC) {
+                    let _held = s.dict.lock().unwrap(); // a crash while a lock is held poisons it
+                    panic!("test crash in a dictation (ESYTYPE_TEST_PANIC_DICTATION)");
+                }
+                if test_fail("ESYTYPE_TEST_FAIL_DICTATION", &FAIL) {
+                    return Err("Transcription failed: test failure".into());
+                }
+            }
+            test_crash("transcribe");
+            let (raw, heard) = s.engine.transcribe(pcm.to_vec(), &hint, &lang, translate)?;
+            *s.in_flight.lock().unwrap() = None; // transcribed
+            test_crash("insert");
             let english = translate || heard == "en";
             let secs = t.elapsed().as_secs_f64();
             if raw.is_empty() {
@@ -1375,12 +1579,24 @@ fn stop(app: &AppHandle) {
             let follows = matches!(*s.last_insert.lock().unwrap(), Some((w, t)) if w == d.target && t.elapsed() < undo::MAX_AGE)
                 && undo::watching()
                 && undo::first_user_input().is_none_or(|t| t + Duration::from_millis(300) >= d.started);
-            let before = caret::before_cursor(d.target);
+            let before = if d.target == 0 { None } else { caret::before_cursor(d.target) };
             trace!("before the cursor: {}", match before { None => "cannot read", Some(None) => "start", Some(Some(c)) if c.is_whitespace() => "space or line break", Some(Some(_)) => "a character" });
             let spaced = if caret::needs_space(before, follows, &text) { format!(" {text}") } else { text };
-            focus_own_page(&app, d.target);
+            if d.target != 0 {
+                focus_own_page(&app, d.target);
+            }
             // An insertion error is reported like an unconfirmed paste: the text is kept and offered for copying.
-            let (outcome, why) = match insert::insert(&spaced, d.target) {
+            #[cfg(feature = "e2e")]
+            let inserted = {
+                static FAIL_INSERT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                test_fail("ESYTYPE_TEST_FAIL_INSERT", &FAIL_INSERT).then(|| Err("test: the app did not take the text".to_string()))
+            };
+            #[cfg(not(feature = "e2e"))]
+            let inserted = None;
+            let inserted = if let Some(r) = inserted {
+                r
+            } else if d.target == 0 { insert::set_clipboard(&spaced, false).map(|_| insert::Outcome::Copied) } else { insert::insert(&spaced, d.target) };
+            let (outcome, why) = match inserted {
                 Ok(o) => (o, None),
                 Err(e) => (insert::Outcome::Failed, Some(e)),
             };
@@ -1413,22 +1629,55 @@ fn stop(app: &AppHandle) {
             save = Some((raw, text.clone(), format!("{outcome:?}").to_lowercase(), mode, secs, audio_s, used, snip_used));
             trace!("inserted {:?}", outcome);
             Ok(Some((text, outcome, secs, audio_s, why, original)))
-        })();
+        })()));
+        let crashed = result.is_err();
+        let result = result.unwrap_or_else(|_| {
+            // A panic (already in problems.log): locks it held are poisoned; clearing them keeps dictation working.
+            s.settings.clear_poison();
+            s.dict.clear_poison();
+            s.snippets.clear_poison();
+            s.loaded.clear_poison();
+            s.last_insert.clear_poison();
+            s.last_undo.clear_poison();
+            s.history.clear_poison();
+            s.last.clear_poison();
+            Err("Something went wrong while finishing the dictation.".into())
+        });
+        s.in_flight.clear_poison();
+        let unfinished = s.in_flight.lock().unwrap().take(); // not transcribed
         s.busy.store(false, Ordering::SeqCst);
+        // Kept for Try again: a recording not transcribed, or one whose dictation crashed after that (its text reached
+        // nobody). One with text waits for its History save, below; one with nothing to type (no speech) goes now.
+        let keep_now = unfinished.is_some() || crashed;
+        let audio = pcm.as_ref().ok().map(|p| p.as_slice());
+        let kept = keep_now.then(|| keep_recording(active.as_deref(), retry.as_deref(), audio)).filter(|_| retry.is_none());
+        if !keep_now && !matches!(result, Ok(Some(_))) {
+            forget_usage(app, end_recording(active.as_deref(), retry.as_deref()));
+        }
+        if kept.is_some() || retry.is_some() {
+            let _ = app.emit("dictation-kept", ());
+        }
+        let mic_note = if lost { "The microphone was disconnected. " } else { "" };
         match result {
             Ok(Some((text, outcome, secs, audio_s, why, original))) => {
                 let cleaned = original.is_some();
                 let v = json!({ "text": text, "outcome": outcome, "seconds": secs, "audio_seconds": audio_s, "original": original });
                 *s.last.lock().unwrap() = v.clone();
                 let _ = app.emit("transcript", v);
-                if outcome == insert::Outcome::Copied {
-                    pill(&app, "error", "You switched windows, so nothing was typed. The text is copied: press Ctrl+V.");
+                if outcome == insert::Outcome::Copied && retry.is_some() {
+                    pill(&app, "error", "Transcribed. The text is copied: press Ctrl+V where you want it.");
+                    hide_pill_after(&app, 5000);
+                } else if outcome == insert::Outcome::Copied {
+                    pill(&app, "error", &format!("{mic_note}You switched windows, so nothing was typed. The text is copied: press Ctrl+V."));
                     hide_pill_after(&app, 5000);
                 } else if outcome == insert::Outcome::Failed {
                     // The user's clipboard is untouched; copying is their choice (the pill's Copy button).
                     trace!("not confirmed: {why:?}");
                     pill(&app, "unsure", why.as_deref().unwrap_or("The app didn't take the text."));
                     hide_pill_after(&app, 10_000);
+                } else if lost {
+                    pill(&app, "error", "The microphone was disconnected. What it recorded before is typed.");
+                    hide_pill_after(&app, 5000);
                 } else {
                     let offer = undo_offered(&app);
                     trace!("undo offered on the pill: {offer}");
@@ -1443,22 +1692,198 @@ fn stop(app: &AppHandle) {
                 }
             }
             Ok(None) => {
-                pill(&app, "error", "No speech heard.");
-                hide_pill_after(&app, 2000);
+                pill(&app, "error", if lost { "The microphone was disconnected before any speech was heard. Reconnect it and dictate again." } else { "No speech heard." });
+                hide_pill_after(&app, if lost { 5000 } else { 2000 });
             }
             Err(e) => {
-                pill(&app, "error", &e);
-                hide_pill_after(&app, 5000);
+                let e = format!("{mic_note}{}.", e.trim_end_matches('.'));
+                let msg = match kept {
+                    Some(Ok(())) => format!("{e} Your recording is kept: open EsyType to try again."),
+                    Some(Err(k)) => format!("{e} The recording could not be kept: {k}"),
+                    None if keep_now && retry.is_some() => format!("{e} The recording is still kept: try again later."),
+                    None => e,
+                };
+                pill(&app, "error", &msg);
+                hide_pill_after(&app, 6000);
             }
         }
         // Last, after the user has their text and EsyType is ready again: a slow or locked database waits here.
         if let Some((raw, text, name, mode, secs, audio_s, used, snip_used)) = save {
-            let id = record(&app, &raw, &text, &name, mode, style_used.as_deref(), secs, audio_s, d.exe.as_deref(), &used, &snip_used);
+            test_crash("history");
+            let id = record(&app, dictation_id(active.as_deref().or(retry.as_deref())).as_deref(), &raw, &text, &name, mode, style_used.as_deref(), secs, audio_s, d.exe.as_deref(), &used, &snip_used);
             if let Some(l) = s.last_undo.lock().unwrap().as_mut().filter(|l| l.text == text) {
                 l.history_id = id;
             }
+            test_crash("cleanup");
+            // Done once its words are safe: in History, or with History off, typed or copied. A failed paste is
+            // safe too once in History (the pill offers it, and Try again would only save it twice).
+            let history_on = s.settings.lock().unwrap().history_enabled;
+            if id.is_some() || (!history_on && name != "failed") {
+                forget_usage(app, end_recording(active.as_deref(), retry.as_deref()));
+            } else {
+                let why = if history_on { "could not be saved to History" } else { "was not typed (History is off)" };
+                match keep_recording(active.as_deref(), retry.as_deref(), pcm.as_ref().ok().map(|p| p.as_slice())) {
+                    Ok(()) => support::note(&format!("A dictation's text {why}: its recording is kept for Try again.")),
+                    Err(e) => support::note(&format!("A dictation's text {why}, and its recording could not be kept: {e}")),
+                }
+                let _ = app.emit("dictation-kept", ());
+            }
         }
-    });
+}
+
+/// Dictations not finished (0.14: not transcribed, or cut off before their text was saved): their audio, 16 kHz mono f32, one file each, named by when they were
+/// kept. Each stays until Try again is done with it or the user discards it. The dictation in progress is there too, as
+/// `<ms>.active`, until its words are safe; one left by a crash goes back to Try again at the next start.
+fn kept_dir() -> std::path::PathBuf {
+    settings::data_dir().join("dictation-retry")
+}
+
+fn keep_dictation(pcm: &[f32]) -> Result<(), String> {
+    write_dictation(pcm, "f32").map(|_| ())
+}
+
+/// Writes a recording as `<ms>.<ext>`, whole or not at all: to `<ms>.part`, flushed to the disk, then renamed. The name
+/// is the time, moved on by a millisecond while any file has it, so it is unique (it is also the dictation's id).
+fn write_dictation(pcm: &[f32], ext: &str) -> Result<std::path::PathBuf, String> {
+    use std::io::Write;
+    let dir = kept_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    while ["f32", "active", "part"].iter().any(|x| dir.join(format!("{ms:015}.{x}")).exists()) {
+        ms += 1;
+    }
+    let path = dir.join(format!("{ms:015}.{ext}"));
+    let tmp = path.with_extension("part");
+    let bytes: Vec<u8> = pcm.iter().flat_map(|v| v.to_le_bytes()).collect();
+    std::fs::File::create_new(&tmp)
+        .and_then(|mut f| f.write_all(&bytes).and_then(|_| f.sync_all()))
+        .and_then(|_| std::fs::rename(&tmp, &path))
+        .map(|_| path)
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })
+}
+
+/// Kept dictations, oldest first.
+fn kept_dictations() -> Vec<std::path::PathBuf> {
+    dictation_files("f32")
+}
+
+fn dictation_files(ext: &str) -> Vec<std::path::PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(kept_dir()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == ext)).collect();
+    v.sort();
+    v
+}
+
+/// The recording of the dictation starting now, on disk as `<ms>.active` and dated now (a kept one tried again is
+/// renamed). None if that failed: it is then kept in memory only, as before 0.14.
+fn begin_dictation(pcm: &[f32], retry: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    let r = match retry {
+        Some(f) => {
+            let a = f.with_extension("active");
+            std::fs::rename(f, &a).map(|_| a).map_err(|e| e.to_string())
+        }
+        None => write_dictation(pcm, "active"),
+    };
+    match r {
+        Ok(a) => {
+            // the date is when this attempt began: recover_dictations looks for its History record after it
+            let _ = std::fs::File::options().write(true).open(&a).and_then(|f| f.set_modified(std::time::SystemTime::now()));
+            Some(a)
+        }
+        Err(e) => {
+            eprintln!("dictation recording not written to disk: {e}");
+            None
+        }
+    }
+}
+
+/// Back to Try again: the recording on disk is renamed to a kept one; one only in memory is written.
+fn keep_recording(active: Option<&std::path::Path>, retry: Option<&std::path::Path>, pcm: Option<&[f32]>) -> Result<(), String> {
+    match (active, retry, pcm) {
+        (Some(a), _, _) => std::fs::rename(a, a.with_extension("f32")).map_err(|e| e.to_string()),
+        (None, Some(_), _) | (None, None, None) => Ok(()), // a retry not renamed is still kept; no audio, nothing to keep
+        (None, None, Some(p)) => keep_dictation(p),
+    }
+}
+
+/// The dictation is done with: its recording goes. Returns its id once it is gone.
+fn end_recording(active: Option<&std::path::Path>, retry: Option<&std::path::Path>) -> Option<String> {
+    let f = active.or(retry)?;
+    let _ = std::fs::remove_file(f);
+    (!f.exists()).then(|| dictation_id(Some(f))).flatten()
+}
+
+/// A recording that is gone can no longer be counted again: its note in the usage totals goes too.
+fn forget_usage(app: &AppHandle, id: Option<String>) {
+    if let Some(id) = id {
+        let _ = with_history(app, |h| h.usage_forget(&id));
+    }
+}
+
+/// A dictation's id: its recording's file name without the extension, the same through Try again and restarts.
+fn dictation_id(f: Option<&std::path::Path>) -> Option<String> {
+    f?.file_stem()?.to_str().map(str::to_string)
+}
+
+/// At start (0.14): recordings of dictations cut off by a crash, a forced close or power loss go back to Try again,
+/// unless History has that dictation (same length, saved after it began): then only its clean-up was missed.
+fn recover_dictations(app: &AppHandle) {
+    let mut back = 0;
+    for a in dictation_files("active") {
+        let meta = std::fs::metadata(&a).ok();
+        let audio_ms = (meta.as_ref().map_or(0, |m| m.len()) / 4) as f64 / 16000.0 * 1000.0; // as record() stores it
+        let since = meta.and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
+        if with_history(app, |h| h.dictation_saved_since(audio_ms as i64, since)) == Ok(true) {
+            let _ = std::fs::remove_file(&a);
+        } else if std::fs::rename(&a, a.with_extension("f32")).is_ok() {
+            back += 1;
+        }
+    }
+    for p in dictation_files("part") {
+        let _ = std::fs::remove_file(p); // a write cut off half way
+    }
+    // usage notes only for recordings still kept (one done with just before a crash leaves its note behind)
+    let keep: Vec<String> = kept_dictations().iter().filter_map(|p| dictation_id(Some(p))).collect();
+    let _ = with_history(app, |h| h.usage_keep_only(&keep));
+    if back > 0 {
+        support::note(&format!("EsyType stopped during a dictation: {back} recording(s) kept for Try again."));
+    }
+}
+
+/// The Dictation page's notice: the kept dictations, oldest first, as their length in seconds and when they were kept.
+#[tauri::command]
+fn dictation_kept() -> Vec<serde_json::Value> {
+    kept_dictations().iter().map(|p| {
+        let secs = std::fs::metadata(p).map_or(0, |m| m.len()) as f64 / 4.0 / 16000.0;
+        let at: u64 = p.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse().ok()).unwrap_or(0);
+        json!({ "seconds": secs, "at": at })
+    }).collect()
+}
+
+/// Try again (or Discard, `discard`) on the oldest kept dictation. Its text is copied and saved to History, not typed:
+/// the window it was for may be gone.
+#[tauri::command]
+fn dictation_retry(app: AppHandle, discard: bool) -> Result<(), String> {
+    let Some(path) = kept_dictations().into_iter().next() else { return Ok(()) };
+    if discard {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+        forget_usage(&app, dictation_id(Some(&path)));
+        let _ = app.emit("dictation-kept", ());
+        return Ok(());
+    }
+    let s = app.state::<Shared>();
+    if s.loaded.lock().unwrap().is_none() {
+        return Err("No speech model is ready yet.".into());
+    }
+    if s.dictation.lock().unwrap().is_some() || s.busy.swap(true, Ordering::SeqCst) {
+        return Err("Finish the current dictation first.".into());
+    }
+    let pcm = std::fs::read(&path).map(|b| b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()).map_err(|e| e.to_string());
+    pill(&app, "processing", "");
+    std::thread::spawn(move || dictate(&app, pcm, Job { target: 0, started: Instant::now(), exe: None, program: None }, false, Some(path)));
+    Ok(())
 }
 
 /// "Casual" for the pill; nothing for Standard or Verbatim.
@@ -1472,13 +1897,13 @@ fn style_label(name: Option<&str>) -> String {
 /// Writes a finished dictation to history when history is on. A database problem is logged and shown in the
 /// window, never passed back to the dictation.
 #[allow(clippy::too_many_arguments)]
-fn record(app: &AppHandle, raw: &str, final_text: &str, outcome: &str, mode: &str, style: Option<&str>, secs: f64, audio_s: f64, exe: Option<&str>, used: &[i64], snip_used: &[i64]) -> Option<i64> {
+fn record(app: &AppHandle, dictation: Option<&str>, raw: &str, final_text: &str, outcome: &str, mode: &str, style: Option<&str>, secs: f64, audio_s: f64, exe: Option<&str>, used: &[i64], snip_used: &[i64]) -> Option<i64> {
     let s = app.state::<Shared>();
     let st = s.settings.lock().unwrap().clone();
     // Usage totals (numbers only) are kept even with History off (owner's decision, 22 Nov).
     if let Some(h) = s.history.lock().ok().as_ref().and_then(|g| g.as_ref()) {
         let kind = if st.history_record_app { history::app_kind(exe) } else { "Other" }; // the "note the program" switch applies here too
-        if let Err(e) = h.add_usage(final_text.split_whitespace().count() as i64, (audio_s * 1000.0) as i64, (secs * 1000.0) as i64, kind) {
+        if let Err(e) = h.add_usage(dictation, final_text.split_whitespace().count() as i64, (audio_s * 1000.0) as i64, (secs * 1000.0) as i64, kind) {
             eprintln!("usage: {e}");
         }
     }
@@ -1487,24 +1912,40 @@ fn record(app: &AppHandle, raw: &str, final_text: &str, outcome: &str, mode: &st
         return None; // history off: no transcription text is written anywhere
     }
     let model = s.loaded.lock().unwrap().clone().unwrap_or_default();
-    let r = {
+    #[cfg(feature = "e2e")]
+    let test_failure = {
+        static FAIL_HISTORY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        test_fail("ESYTYPE_TEST_FAIL_HISTORY", &FAIL_HISTORY) // a History save that fails (a locked or broken database)
+    };
+    #[cfg(not(feature = "e2e"))]
+    let test_failure = false;
+    let r = if test_failure {
+        Err("test failure".to_string())
+    } else {
         let Ok(guard) = s.history.lock() else { return None };
         let h = guard.as_ref()?;
-        h.add_styled(st.history_keep_raw.then_some(raw), final_text, mode, style, &model, (audio_s * 1000.0) as i64, (secs * 1000.0) as i64, outcome, exe).and_then(|id| {
-            h.purge(st.history_retention_days)?;
-            // Dictionary and snippet use counts are kept only while History is on, like everything else about dictations.
-            if !used.is_empty() {
-                h.dict_used(used)?;
-            }
-            if !snip_used.is_empty() {
-                h.snip_used(snip_used)?;
-            }
-            Ok(id)
+        h.add_styled(st.history_keep_raw.then_some(raw), final_text, mode, style, &model, (audio_s * 1000.0) as i64, (secs * 1000.0) as i64, outcome, exe).map(|id| {
+            // Saved: what follows can fail without unsaving it (else its recording is kept and Try again saves it twice).
+            let after = (|| -> Result<(), String> {
+                h.purge(st.history_retention_days)?;
+                // Dictionary and snippet use counts are kept only while History is on, like everything else about dictations.
+                if !used.is_empty() {
+                    h.dict_used(used)?;
+                }
+                if !snip_used.is_empty() {
+                    h.snip_used(snip_used)?;
+                }
+                Ok(())
+            })();
+            (id, after.err())
         })
     };
     match r {
-        Ok(id) => {
-            *s.history_error.lock().unwrap() = None;
+        Ok((id, later)) => {
+            if let Some(e) = &later {
+                eprintln!("history: {e}");
+            }
+            *s.history_error.lock().unwrap() = later;
             if !used.is_empty() {
                 reload_dictionary(app); // use counts set the hint's order
             }
@@ -2024,7 +2465,7 @@ async fn mic_test(app: AppHandle, mic: Option<String>) -> Result<serde_json::Val
             let mut m = l.lock().unwrap();
             *m = m.max(v);
             let _ = a.emit_to("main", "mic-level", v);
-        }, || {})?;
+        }, || {}, || {})?;
         let fell_back = rec.fell_back;
         std::thread::sleep(Duration::from_secs(3));
         drop(rec.finish()?); // discarded: the test only needs the levels
@@ -2542,6 +2983,19 @@ fn quit_app(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         let _ = rx.recv_timeout(Duration::from_millis(1500));
+        // A dictation being transcribed gets a moment to finish; if it can't, its recording is kept for the next start.
+        let s = app.state::<Shared>();
+        let t = Instant::now();
+        while s.busy.load(Ordering::SeqCst) && t.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if let Some(pcm) = s.in_flight.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            // Normally already on disk (.active), back to Try again at the next start; written here only if that failed.
+            match if dictation_files("active").is_empty() { keep_dictation(&pcm) } else { Ok(()) } {
+                Ok(()) => support::note("EsyType was closed while transcribing a dictation: its recording is kept for Try again."),
+                Err(e) => support::note(&format!("EsyType was closed while transcribing a dictation; its recording could not be kept: {e}")),
+            }
+        }
         insert::wait_until_restored(Duration::from_secs(4)); // a paste that just finished puts the user's clipboard back
         app.exit(0);
     });
@@ -2781,6 +3235,17 @@ fn delete_all_data(app: AppHandle, models: bool) -> Result<Option<String>, Strin
         }
     }
     app_icon::clear();
+    for p in ["f32", "active", "part"].iter().flat_map(|x| dictation_files(x)) {
+        let _ = std::fs::remove_file(p);
+    }
+    let _ = std::fs::remove_dir(kept_dir());
+    // meeting audio kept for a retry (0.14), except an open session's
+    let open = s.session.lock().unwrap().as_ref().map(|x| x.id.to_string());
+    for e in std::fs::read_dir(meeting_audio_dir()).into_iter().flatten().flatten() {
+        if e.file_name().to_str().is_some_and(|n| n.parse::<i64>().is_ok() && Some(n) != open.as_deref()) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
     backup::remove_safety(&backup::safety_dir());
     let _ = std::fs::remove_file(pending_restore());
     for e in std::fs::read_dir(settings::data_dir()).into_iter().flatten().flatten() {
@@ -2921,6 +3386,7 @@ fn main() {
             loaded: Mutex::new(None),
             dictation: Mutex::new(None),
             busy: AtomicBool::new(false),
+            in_flight: Mutex::new(None),
             downloading: Mutex::new(None),
             cancel_download: Arc::new(AtomicBool::new(false)),
             last: Mutex::new(serde_json::Value::Null),
@@ -2946,7 +3412,8 @@ fn main() {
             tray_menu: Mutex::new(None),
         })
         .setup(move |app| {
-            let theme = app.state::<Shared>().settings.lock().unwrap().theme.clone();
+            recover_dictations(app.handle()); // first: before a new dictation can put its own recording there
+            let theme =app.state::<Shared>().settings.lock().unwrap().theme.clone();
             apply_theme(app.handle(), &theme);
             let key = app.state::<Shared>().settings.lock().unwrap().ptt_key.clone();
             apply_ptt_key(app.handle(), &key);
@@ -2975,6 +3442,28 @@ fn main() {
                         eprintln!("meeting autostart: {e}");
                     }
                 });
+            }
+            // Test builds only: one dictation without the keyboard (ESYTYPE_TEST_DICTATE=<seconds>, started 4 s after
+            // start-up) and Quit from the tray menu (ESYTYPE_TEST_QUIT_AFTER_SECS), for the recovery tests: those make the
+            // dictation fail, so nothing is typed into whatever window is in front.
+            #[cfg(feature = "e2e")]
+            {
+                if let Some(secs) = std::env::var("ESYTYPE_TEST_DICTATE").ok().and_then(|v| v.parse::<u64>().ok()) {
+                    let a = app.handle().clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_secs(4));
+                        start(&a, Mode::Toggle, Instant::now());
+                        std::thread::sleep(Duration::from_secs(secs));
+                        stop(&a); // does nothing if the recording already ended (a lost microphone)
+                    });
+                }
+                if let Some(secs) = std::env::var("ESYTYPE_TEST_QUIT_AFTER_SECS").ok().and_then(|v| v.parse::<u64>().ok()) {
+                    let a = app.handle().clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_secs(secs));
+                        quit_app(&a);
+                    });
+                }
             }
             // Test builds only: page zoom, to check layouts at large text sizes without changing Windows' display setting.
             #[cfg(feature = "e2e")]
@@ -3008,7 +3497,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, app_icons, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, update_state, update_check, update_open, problem_report, contact_send, meet_state, meet_list, meet_lines, meet_copy, meet_export, meet_delete,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, app_icons, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, update_state, update_check, update_open, problem_report, contact_send, meet_state, meet_list, meet_lines, meet_failed, meet_retry, dictation_kept, dictation_retry, meet_copy, meet_export, meet_delete,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");
@@ -3037,5 +3526,61 @@ mod tests {
         assert_eq!(vks("Ctrl+Alt+D"), vec![0x11, 0x12, 0x44]);
         assert_eq!(vks("Ctrl+Shift+5"), vec![0x11, 0x10, 0x35]);
         assert_eq!(vks("F9"), vec![0x78]);
+    }
+
+    /// Kept meeting pieces and dictations (0.14) round-trip through their files, and Stop's clean-up keeps them. Writes
+    /// to the data folder, so it runs only when LOCALAPPDATA points into the temp folder (as in the audit runs).
+    #[test]
+    fn kept_audio_files() {
+        if !settings::data_dir().starts_with(std::env::temp_dir()) {
+            eprintln!("kept_audio_files skipped: set LOCALAPPDATA to a folder in %TEMP% to run it");
+            return;
+        }
+        let id = 987_654_321;
+        let dir = meeting_audio_dir().join(id.to_string());
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("part-0")).unwrap();
+        std::fs::write(dir.join("part-0").join("mic-00000.f32"), [0u8; 8]).unwrap();
+        keep_failed(id, 1, 754_250, [true, false, true], &vec![0.25; 1600]).unwrap();
+        keep_failed(id, 0, 30_000, [false, true, false], &vec![0.5; 3200]).unwrap();
+        let f = failed_pieces(id);
+        assert_eq!(f.iter().map(|f| (f.side, f.start_ms, f.len_ms, f.flags)).collect::<Vec<_>>(), [(0, 30_000, 200, [false, true, false]), (1, 754_250, 100, [true, false, true])]);
+        let back: Vec<f32> = std::fs::read(&f[1].path).unwrap().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        assert_eq!(back, vec![0.25; 1600]);
+        remove_parts(&dir);
+        assert!(!dir.join("part-0").exists() && failed_pieces(id).len() == 2, "Stop deletes the parts, never the failed pieces");
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let before = kept_dictations().len();
+        keep_dictation(&[0.1, -0.2]).unwrap();
+        let k = kept_dictations();
+        assert_eq!(k.len(), before + 1);
+        assert_eq!(std::fs::read(k.last().unwrap()).unwrap().len(), 8);
+        assert!(dictation_kept().last().is_some_and(|v| v["seconds"].as_f64() == Some(2.0 / 16000.0)));
+        std::fs::remove_file(k.last().unwrap()).unwrap();
+
+        // 0.14 crash recovery: a dictation in progress is on disk as .active, not offered for Try again while it runs
+        let a = begin_dictation(&[0.5; 4], None).unwrap();
+        assert_eq!(a.extension().unwrap(), "active");
+        assert_eq!(kept_dictations().len(), before, "in progress: not in the Try again notice");
+        keep_recording(Some(&a), None, Some(&[0.5; 4])).unwrap();
+        let k = kept_dictations();
+        assert_eq!(k.len(), before + 1, "failed: back to Try again, once (not written a second time)");
+        assert!(!a.exists());
+        // Try again renames it while it runs; done, it goes
+        std::thread::sleep(Duration::from_millis(20));
+        let r = begin_dictation(&[], Some(k.last().unwrap())).unwrap();
+        assert!(r.exists() && !k.last().unwrap().exists() && kept_dictations().len() == before);
+        assert!(std::fs::metadata(&r).unwrap().modified().unwrap() > std::time::SystemTime::now() - Duration::from_secs(5), "dated when the attempt began");
+        assert_eq!(std::fs::read(&r).unwrap().len(), 16, "the kept recording, untouched");
+        end_recording(Some(&r), k.last().map(|p| p.as_path()));
+        assert!(!r.exists() && kept_dictations().len() == before && dictation_files("active").is_empty());
+        // not written to disk (folder unusable): kept from memory, as before 0.14; a retry not renamed stays as it is
+        keep_recording(None, None, Some(&[0.25; 2])).unwrap();
+        let k = kept_dictations();
+        assert_eq!(k.len(), before + 1);
+        keep_recording(None, k.last().map(|p| p.as_path()), Some(&[0.25; 2])).unwrap();
+        assert_eq!(kept_dictations().len(), before + 1, "no second copy");
+        std::fs::remove_file(k.last().unwrap()).unwrap();
     }
 }

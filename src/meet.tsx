@@ -1,13 +1,15 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { ask, Empty, exported, Icon, NoMatch, SearchBox, Switch, toast, toastError } from "./ui";
+import { ask, Banner, Empty, exported, Icon, NoMatch, SearchBox, Switch, toast, toastError } from "./ui";
 import type { Settings } from "./settings";
 
 /** One side of the meeting, as the session reports it. */
 type Side = { device: string | null; level: number; live: boolean; note: string | null };
 type Line = { source: "you" | "others"; start_ms: number; text: string };
-type State = { status: "idle" } | { status: "recording" | "paused"; id: number; app: string | null; elapsed_ms: number; you: Side; others: Side; lines: Line[]; behind: number; echo: number };
+type State = { status: "idle" } | { status: "recording" | "paused"; id: number; app: string | null; elapsed_ms: number; you: Side; others: Side; lines: Line[]; behind: number; echo: number; failed: number };
+/** Per meeting, its pieces not transcribed yet (0.14): side, start and length (ms). */
+type Failed = Record<string, [Line["source"], number, number][]>;
 /** What the transcript calls each side (Settings > Meetings, 9.3). */
 type Names = { you: string; others: string };
 type Meeting = { id: number; title: string; app: string | null; started_at: number; ended_at: number | null; duration_ms: number; status: string; hit: string | null };
@@ -86,10 +88,26 @@ export function MeetPage({ settings, save: saveSetting }: { settings: Settings; 
   const [query, setQuery] = useState("");
   const search = useRef("");
   const [open, setOpen] = useState<{ id: number; lines: Line[] } | null>(null);
+  const [failed, setFailed] = useState<Failed>({});
+  const openRef = useRef(open);
+  openRef.current = open;
   const toggle = (id: number) => open?.id === id ? setOpen(null) : invoke<Line[]>("meet_lines", { id }).then((lines) => setOpen({ id, lines })).catch(toastError);
   const refresh = () => {
     invoke<State>("meet_state").then(setSt).catch(() => {});
     invoke<Meeting[]>("meet_list", { query: search.current }).then(setList).catch(() => {});
+    invoke<Failed>("meet_failed").then(setFailed).catch(() => {});
+    const o = openRef.current; // an open transcript gains the lines a retry saves
+    if (o) invoke<Line[]>("meet_lines", { id: o.id }).then((lines) => setOpen((x) => x?.id === o.id ? { id: o.id, lines } : x)).catch(() => {});
+  };
+  const retry = (id: number) => invoke<number>("meet_retry", { id }).then((n) => toast(`Transcribing ${n} ${n === 1 ? "piece" : "pieces"} again.`)).catch(toastError);
+  /** The notice for a meeting with pieces not transcribed: which ones, and Retry. */
+  const notice = (id: number) => {
+    const f = failed[id];
+    if (!f?.length) return null;
+    const at = f.slice(0, 6).map(([side, start]) => `${names[side]} ${clock(start)}`).join(", ") + (f.length > 6 ? ", …" : "");
+    return <Banner tone="amber" action={<button className="btn sm" onClick={() => retry(id)}>Retry</button>}>
+      {`${f.length} ${f.length === 1 ? "piece" : "pieces"} of this meeting could not be transcribed yet (${at}). Their audio is kept on this PC until they are, or the meeting is deleted.`}
+    </Banner>;
   };
   // Search as you type (debounced, as in History).
   useEffect(() => { search.current = query; const t = setTimeout(refresh, 200); return () => clearTimeout(t); }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -138,6 +156,7 @@ export function MeetPage({ settings, save: saveSetting }: { settings: Settings; 
         </div>
         {live && st.behind > 2 && <p className="small" role="status">Catching up: {st.behind} pieces waiting.</p>}
         {live && st.echo > 0 && <p className="small" role="status">Echo skipped: {st.echo} {st.echo === 1 ? "piece" : "pieces"} where your microphone heard the speakers. Headphones avoid this.</p>}
+        {live && st.failed > 0 && notice(st.id)}
         {live && <Lines lines={st.lines} names={names} live />}
         <div className="switch-row meet-ask">
           <span className="switch-title">Ask to transcribe when a call starts in Teams, Zoom, Slack or a browser</span>
@@ -159,10 +178,12 @@ export function MeetPage({ settings, save: saveSetting }: { settings: Settings; 
                   {query && m.hit && <span className="ldetails meet-hit">“{m.hit}”</span>}
                 </div>
                 {m.status !== "done" && <span className={"chip " + (m.status === "interrupted" ? "amber" : "green")}>{m.status === "interrupted" ? "Interrupted" : m.status === "paused" ? "Paused" : "Recording"}</span>}
+                {failed[m.id]?.length > 0 && <span className="chip amber">Not all transcribed</span>}
                 <button className="btn" aria-expanded={open?.id === m.id} onClick={() => toggle(m.id)}>{open?.id === m.id ? "Hide transcript" : "Transcript"}</button>
               </li>
               {open?.id === m.id && (
                 <li className="meet-past">
+                  {notice(m.id)}
                   {open.lines.length ? <Lines lines={open.lines} names={names} /> : <p className="small">Nothing was transcribed in this meeting.</p>}
                   <div className="row meet-actions">
                     {open.lines.length > 0 && <>

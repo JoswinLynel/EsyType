@@ -19,7 +19,7 @@ No account, no cloud, no subscription, no usage limit.</p>
 
 SHA-256 of the installer: `2aae37cec346baf6945999a958c4318657f3c770a227854e402b93373e2d5b1c`
 
-To remove it: Windows Settings → Apps → EsyType → Uninstall. Tick "Also delete my settings, History, notes and downloaded speech models" if you want nothing left behind.
+To remove it: Windows Settings → Apps → EsyType → Uninstall. Tick "Also delete my settings, History, notes and downloaded speech models" if you want nothing left behind: that also removes meeting audio still waiting to be transcribed, kept dictations, the problem log and the app icon cache. Unticked, all of it stays for a reinstall.
 
 ## How it works
 
@@ -40,13 +40,13 @@ EsyType lives in the system tray and can start with Windows. English by default;
 | **Built-in product names** (new in 0.3.0) | "chat GPT" becomes ChatGPT, "Superbase" becomes Supabase, "Microsoft co-pilot" becomes Microsoft Copilot: 29 common product and tech names. Your own Dictionary always wins, and it can be switched off. |
 | **Snippets** | Say a trigger phrase and get a saved block of text, for example your email signature with today's date. |
 | **Style per app** | Standard, Professional, Formal or Casual, chosen for each program. Rules only: they never rewrite your sentences. |
-| **History** | Every dictation, searchable, with the original transcription kept beside the edited text. Export to CSV or JSON. You choose how long it is kept, or turn it off. Audio is never saved. |
+| **History** | Every dictation, searchable, with the original transcription kept beside the edited text. Export to CSV or JSON. You choose how long it is kept, or turn it off. Audio is not kept, except a dictation that could not be finished (not transcribed, or cut off by a crash before its text was saved): its recording is kept on your PC until you try it again or discard it (0.14). |
 | **Scratchpad** | Notes for drafts, saved on your PC. |
 | **Backup and restore** | One file holds your History, Dictionary, Snippets, notes and settings. |
 | **Light, dark or follow Windows** (0.4.0) | Settings > General. Dialogs and notifications are frosted glass while Windows' Transparency effects are on. Every text meets WCAG AA contrast in both themes. |
 | **New look** (new in 0.5.0) | A sidebar, an Insights page (words per day, streaks, time saved), redesigned History, Dictionary, Snippets, Style and Scratchpad pages, Settings as a panel, a frosted recording pill and a ten-step first-run setup. |
 | **One-key push to talk** (new in 0.5.0) | Hold Right Ctrl, Right Alt or Right Shift to dictate; tap twice for hands-free. Settings > Shortcuts. Optional start and stop sounds, and a maximum recording length. |
-| **EsyMeet: meetings** (new in 0.6.0) | Transcribes a meeting on your PC: your microphone as You and what your PC plays as Others, saved line by line. When Teams, Zoom, Meet in a browser or another meeting app starts using the microphone, EsyType offers to start (Settings > Meetings); it never records by itself. Dictation always goes first. Echo from your speakers is skipped, and no meeting audio is kept. Meeting history (0.7.0): search, copy, Copy for AI, export as TXT, Markdown or JSON, delete, and how long meetings are kept. When the call ends or nobody speaks for a while, it asks "Meeting finished?" and stops by itself if nobody answers (0.8.0). |
+| **EsyMeet: meetings** (new in 0.6.0) | Transcribes a meeting on your PC: your microphone as You and what your PC plays as Others, saved line by line. When Teams, Zoom, Meet in a browser or another meeting app starts using the microphone, EsyType offers to start (Settings > Meetings); it never records by itself. Dictation always goes first. Echo from your speakers is skipped, and meeting audio is deleted once it is transcribed; a piece that could not be transcribed keeps its audio until a retry succeeds or the meeting is deleted (0.14). Meeting history (0.7.0): search, copy, Copy for AI, export as TXT, Markdown or JSON, delete, and how long meetings are kept. When the call ends or nobody speaks for a while, it asks "Meeting finished?" and stops by itself if nobody answers (0.8.0). |
 | **Speech models** | Tiny (low-resource PCs), Base (balanced, the default) or Small (most accurate). EsyType says which ones fit your PC. Runs on an ordinary CPU; no graphics card needed. |
 
 <table>
@@ -62,7 +62,7 @@ EsyType lives in the system tray and can start with Windows. English by default;
 
 ## Privacy
 
-- Audio and text **never leave your PC**, meetings included: a meeting's audio is deleted as soon as it is transcribed. No account, no telemetry, no cloud transcription.
+- Audio and text **never leave your PC**, meetings included: a meeting's audio is deleted as soon as it is transcribed, and a dictation's recording is held in a file on your PC only until its text is typed and saved to History, so a crash cannot lose it (kept longer only if that failed, for Try again). No account, no telemetry, no cloud transcription.
 - The internet is used for three things only:
   - the one-time download of the speech model you pick, from the whisper.cpp project's files on Hugging Face (a pinned version);
   - from 0.9.0, a daily check for a newer EsyType, which reads [`download/latest.json`](download/latest.json) from this repository. Nothing about you is sent, and nothing is installed by itself. Turn it off in Settings > About;

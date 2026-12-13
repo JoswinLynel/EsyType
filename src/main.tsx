@@ -18,7 +18,7 @@ import { MeetPage } from "./meet";
 type Page = "dictation" | "meet" | "insights" | "history" | "dictionary" | "snippets" | "style" | "scratchpad";
 const PAGES: { id: Page; name: string; icon: IconName; lead: string; words?: true; soon?: true }[] = [
   { id: "dictation", name: "Dictation", icon: "dictation", lead: "" },
-  { id: "meet", name: "EsyMeet", icon: "meet", lead: "Transcribes a meeting on this PC: your microphone as “You”, everything the PC plays as “Others”. Audio isn’t kept." },
+  { id: "meet", name: "EsyMeet", icon: "meet", lead: "Transcribes a meeting on this PC: your microphone as “You”, everything the PC plays as “Others”. Audio isn’t kept once it is transcribed." },
   { id: "insights", name: "Insights", icon: "insights", lead: "Your own numbers, worked out on this PC. They stay even when History is off or trimmed." },
   { id: "history", name: "History", icon: "history", lead: "Your dictations, kept on this PC only, for as long as you choose.", words: true },
   { id: "dictionary", name: "Dictionary", icon: "dictionary", lead: "Names and terms spelled your way, every time they are heard.", words: true },

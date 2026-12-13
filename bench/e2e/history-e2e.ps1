@@ -39,7 +39,7 @@ function Rows { @(& python -I $py rows $db | ConvertFrom-Json) }
 function Contains($word) { & python -I $py contains $db $word; $LASTEXITCODE -eq 0 }
 
 $tf = Join-Path $Work 'history-target.txt'; Set-Content $tf '' -Encoding ascii
-$tgt = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'target-window.ps1')`"", '-Out', "`"$tf`"", '-Kind', 'RichTextBox' -PassThru
+$tgt = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'target-window.ps1')`"", '-Out', "`"$tf`"", '-Kind', 'RichTextBox' -PassThru -NoNewWindow
 Start-Sleep 3; $h = [H]::FindWindow([NullString]::Value, 'esytype-e2e-target')
 function Text { for ($i = 0; $i -lt 40; $i++) { try { return [IO.File]::ReadAllText($tf) } catch { Start-Sleep -Milliseconds 25 } }; throw 'read failed' }
 # Returns the inserted text and the seconds from key release to the text appearing.
@@ -67,8 +67,10 @@ try {
   Check 'Saved text is exactly what was inserted' ($r.Count -eq 2 -and $r[0].final_text -eq $a.Text -and $r[1].final_text -eq $b.Text) "'$($r[0].final_text)'"
   Check 'Program recorded as executable name only' ($r[0].app -eq 'powershell.exe') "app=$($r[0].app)"
   Check 'Original transcription kept; details recorded' ($r[0].raw_text -and $r[0].mode -eq 'clean' -and $r[0].model -eq 'base' -and $r[0].audio_ms -gt 4000 -and $r[0].outcome -eq 'pasted' -and $r[0].word_count -gt 5) "outcome=$($r[0].outcome) audio_ms=$($r[0].audio_ms) words=$($r[0].word_count)"
-  $other = @(Get-ChildItem $data -Recurse -File | Where-Object { $_.Name -notmatch '^(settings\.json|esytype\.db(-wal|-shm)?)$' })
-  Check 'No audio or other files written' ($other.Count -eq 0) ($other.Name -join ', ')
+  # program icons (0.13.0, owner's decision of 11 Dec: app-icons\<program>.bmp, deleted with History) are expected
+  $other = @(Get-ChildItem $data -Recurse -File | Where-Object { $_.Name -notmatch '^(settings\.json|esytype\.db(-wal|-shm)?)$' -and -not ($_.Directory.Name -eq 'app-icons' -and $_.Extension -eq '.bmp') })
+  $audio = @(Get-ChildItem $data -Recurse -File -Include '*.f32', '*.wav', '*.active', '*.part')
+  Check 'No audio or other files written' ($other.Count -eq 0 -and $audio.Count -eq 0) ($other.Name -join ', ')
   $baseline = $a.Seconds
   Quit
 

@@ -3,7 +3,7 @@
 # Drives real keyboard input, so do not type or click while it runs (about 2 minutes).
 # Types only into a window this script creates; it never touches the user's own applications.
 param(
-  [string]$Exe = "$PSScriptRoot\..\..\src-tauri\target\release\esytype.exe",
+  [string]$Exe = "D:\AI Projects\Tools\e2e\bin\esytype-e2e.exe",   # the e2e build: recorded audio, never the microphone
   [string]$Work = "D:\AI Projects\Tools\e2e",
   [string]$ModelSource = "D:\AI Projects\Tools\bench\models\ggml-base.en-q5_1.bin",
   [string]$Audio = "D:\AI Projects\Tools\bench\audio\1320_10s.f32",

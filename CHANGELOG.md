@@ -2,6 +2,24 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.14 reliability milestone (unreleased, in progress since 2026-12-12)
+
+Never silently lose dictated words or meeting transcripts (owner approval, 12 Dec 2026). Record: `docs/testing/2026-12-12-reliability-0.14.md`. Not committed or released yet.
+
+- **Meetings:** a piece that cannot be transcribed or saved keeps its audio, is retried at the next start or with Retry, and is added at its own time without duplicates. The meeting shows "Not all transcribed" until then.
+- **Dictation:** a dictation that fails (engine error, a crash in the pipeline, or Quit while transcribing) keeps its recording. The Dictation page offers Try again (copies the text) and Discard. A crash inside a dictation no longer leaves EsyType unusable.
+- **Crash recovery for dictations (owner approval, 12 Dec 2026):** a dictation's recording is now on disk (`dictation-retry\<time>.active`) from the start of transcription until its text is in History (with History off: typed or copied). A crash, forced close or power loss at any stage leaves it, and the next start offers it for Try again. If History already has that dictation (same length, saved after it began), it is deleted instead, so nothing is saved twice. Try again still only copies, so nothing is typed twice. A failed History save also keeps the recording. A failed paste whose text is in History does not, because History has the words. Recognition, audio capture and the screens are unchanged.
+- **Usage counted once:** a dictation whose History save failed and that was then saved by Try again is no longer counted twice in the Dictation page's words and minutes. Each recording's file name is its id, and an id is counted once.
+- **Saved means saved:** a dictation saved to History is no longer kept for Try again when a later step fails (clearing old entries, Dictionary use counts). Before, Try again then saved it a second time.
+- **Recordings on disk:** flushed to the disk before they count as written, and given a name no other recording has.
+- **Wording:** the Dictation page's notice says "was not finished" instead of "could not be transcribed", because a recording kept after a crash may have been transcribed. The privacy lines on the History page and in first-run setup now match crash recovery.
+- **Microphone:** unplugged mid-dictation stops the recording and keeps what was heard. Blocked by Windows: the pill says where to allow it. Ordinary audio-driver notices are ignored.
+- **Stuck transcription:** a time limit (2 min plus 6 s per second of audio) returns EsyType to a usable state and keeps the recording.
+- **Uninstall:** "Also delete…" now removes meeting audio, kept dictations, the problem log, window state and app icons. Only EsyType's file names are deleted, and folder links are not followed.
+- **Privacy wording:** a dictation's recording is on disk only until its text is typed and saved (kept longer only for Try again, until you try again or discard it).
+- **Tests:** unit 93/93 (5 skipped by design); crash recovery 22/22 (after the final review: cases A–D 14/14, E–I to rerun); dictation recovery 13/13; History page 37/37; Insights 16/16; meeting retry 13/13, dictation recovery 13/13, meeting crash recovery 14/14, uninstall clean-up 11/11 (rerun 13 Dec in the real environment, with in-progress recordings).
+- **Long dictations** of 2, 5 and 10 minutes measured. Found: Base once dropped the last 17 words of a 2-minute recording, without an error. Not fixed until the real-voice baseline is recorded.
+
 ## 0.13.2 (2026-12-11)
 
 Fixes dictation into EsyType's own Scratchpad sometimes not being typed into the note (known fault of 0.13.1).

@@ -7,7 +7,7 @@ import type { Settings, Status } from "./settings";
 import type { Entry } from "./history";
 import { PageTop } from "./hero";
 import { Meter, weekly } from "./insights";
-import { AppLogo, appName, Banner, Icon, remember, remembered, Switch, toastError, useAppLogos } from "./ui";
+import { AppLogo, appName, ask, Banner, Icon, remember, remembered, Switch, toastError, useAppLogos } from "./ui";
 
 type Usage = { words: number; audio_ms: number; dictations: number; since: string | null; streak: number; dictionary: number; snippets: number };
 type Go = "insights" | "history" | "dictionary" | "style";
@@ -40,6 +40,20 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
     const sub = listen("update", get);
     return () => { sub.then((f) => f()); };
   }, []);
+
+  // Dictations not finished (0.14: not transcribed, or cut off before their text was saved): their recordings are kept
+  // until tried again or discarded. The pill said why at the time; this says only what is true in every case.
+  const [kept, setKept] = useState<{ seconds: number; at: number }[]>([]);
+  useEffect(() => {
+    const get = () => invoke<{ seconds: number; at: number }[]>("dictation_kept").then(setKept).catch(() => {});
+    get();
+    const sub = listen("dictation-kept", get);
+    return () => { sub.then((f) => f()); };
+  }, []);
+  const retry = () => invoke("dictation_retry", { discard: false }).catch(toastError);
+  const discard = async () => {
+    if (await ask({ title: "Discard this recording?", body: "It is deleted from this PC and can’t be transcribed later.", action: "Discard", danger: true })) invoke("dictation_retry", { discard: true }).catch(toastError);
+  };
 
   const load = useCallback(() => {
     invoke<Usage>("usage_summary").then(setUsage).catch(() => setUsage(null));
@@ -76,6 +90,10 @@ export function Home({ status, engine, openSettings, go }: { status: Status; eng
     <div className="home">
       <header className="page-head title-row dated"><h1 className="display">{first ? `Welcome back, ${first}` : "Welcome back"}</h1><span className="title-date">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</span></header>
       {!status.shortcuts_ok && <Banner tone="red" action={<button className="btn sm" onClick={() => openSettings("shortcuts")}>Change shortcuts</button>}>A shortcut could not be registered; another app may be using it.</Banner>}
+      {kept.length > 0 && <Banner tone="amber" action={<span className="row">
+        <button className="btn sm primary" onClick={retry}>Try again</button>
+        <button className="btn sm" onClick={discard}>Discard</button>
+      </span>}><b>{kept.length === 1 ? `A dictation (${Math.max(1, Math.round(kept[0].seconds))} s) was not finished.` : `${kept.length} dictations were not finished.`}</b> {kept.length > 1 ? "Their recordings are kept on this PC until you try again or discard them (the oldest first)." : "Its recording is kept on this PC until you try again or discard it."} Try again copies the text, ready to paste.</Banner>}
       {engine === "error" && <Banner tone="red" action={<button className="btn sm" onClick={() => openSettings("models")}>Speech model settings</button>}>The speech model could not be loaded, so dictation is not available.</Banner>}
       {update && update !== skipped && <Banner tone="info" action={<span className="row">
         <button className="btn sm primary" onClick={() => invoke("update_open", { what: "download" }).catch(toastError)}>Download</button>
