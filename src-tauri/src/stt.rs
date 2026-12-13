@@ -14,11 +14,11 @@ enum Job {
     Load { path: PathBuf, threads: i32, done: mpsc::Sender<Result<(), String>> },
     Threads(i32),
     Transcribe { pcm: Vec<f32>, prompt: String, lang: String, translate: bool, done: mpsc::Sender<Result<(String, String), String>> },
-    /// A meeting piece; `done` gets its text ("" for no speech).
+    /// A meeting piece; `done` gets its text ("" for no speech) and the piece's audio back, kept if it failed.
     Meeting { pcm: Vec<f32>, lang: String, done: MeetingDone },
 }
 
-pub type MeetingDone = Box<dyn FnOnce(Result<String, String>) + Send>;
+pub type MeetingDone = Box<dyn FnOnce(Result<String, String>, Vec<f32>) + Send>;
 
 /// Threads for meeting pieces (study 8.0: a 10 s piece in about 1.3 s on 2 threads), leaving the rest of the PC free.
 const MEETING_THREADS: i32 = 2;
@@ -109,7 +109,7 @@ impl Engine {
                                 Ok(None) => meetings.push_front(Job::Meeting { pcm, lang, done }), // stopped for a dictation: again later
                                 r => {
                                     q.fetch_sub(1, Ordering::SeqCst);
-                                    done(r.map(|t| clean(&t.unwrap_or_default())));
+                                    done(r.map(|t| clean(&t.unwrap_or_default())), pcm);
                                 }
                             }
                         }
@@ -120,12 +120,13 @@ impl Engine {
         Engine { tx, waiting, queued }
     }
 
-    /// EsyMeet: queues a meeting piece (16 kHz mono) behind any dictation; `done` gets its text later, on the speech
-    /// thread. Never blocks.
+    /// EsyMeet: queues a meeting piece (16 kHz mono) behind any dictation; `done` gets its text and the audio later, on
+    /// the speech thread (at once, here, if the engine has stopped). Never blocks.
     pub fn meeting(&self, pcm: Vec<f32>, lang: &str, done: MeetingDone) {
         self.queued.fetch_add(1, Ordering::SeqCst);
-        if self.tx.send(Job::Meeting { pcm, lang: lang.to_string(), done }).is_err() {
+        if let Err(mpsc::SendError(Job::Meeting { pcm, done, .. })) = self.tx.send(Job::Meeting { pcm, lang: lang.to_string(), done }) {
             self.queued.fetch_sub(1, Ordering::SeqCst);
+            done(Err("The speech engine has stopped.".into()), pcm); // so the piece is kept, not dropped
         }
     }
 
@@ -146,13 +147,25 @@ impl Engine {
     }
 
     /// Blocks until done; call from a background thread. `prompt`: the Dictionary hint ("" for none). `lang`: "en",
-    /// "auto" or a language code; `translate`: write it in English. Returns the text and the language heard.
+    /// "auto" or a language code; `translate`: write it in English. Returns the text and the language heard. Gives up
+    /// after `timeout(pcm)`, so a stuck engine cannot hold dictation up for ever (0.14).
     pub fn transcribe(&self, pcm: Vec<f32>, prompt: &str, lang: &str, translate: bool) -> Result<(String, String), String> {
         let (done, rx) = mpsc::channel();
+        let limit = timeout(pcm.len());
         self.waiting.store(true, Ordering::SeqCst); // a meeting piece in progress stops for it
-        self.tx.send(Job::Transcribe { pcm, prompt: prompt.to_string(), lang: lang.to_string(), translate, done }).map_err(|e| e.to_string())?;
-        rx.recv().map_err(|e| e.to_string())?
+        self.tx.send(Job::Transcribe { pcm, prompt: prompt.to_string(), lang: lang.to_string(), translate, done }).map_err(|_| "The speech engine has stopped. Restart EsyType.".to_string())?;
+        match rx.recv_timeout(limit) {
+            Ok(r) => r,
+            Err(mpsc::RecvTimeoutError::Timeout) => Err("Transcription took far too long.".into()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err("The speech engine has stopped. Restart EsyType.".into()),
+        }
     }
+}
+
+/// How long a dictation of `samples` (16 kHz) may take before it is given up: 2 minutes plus 6 times its length. Small
+/// takes about 0.85 s per second of speech on the development PC and 2 to 5 times longer on battery.
+fn timeout(samples: usize) -> std::time::Duration {
+    std::time::Duration::from_secs(120) + std::time::Duration::from_secs_f64(samples as f64 / 16000.0 * 6.0)
 }
 
 /// Voice activity detection as a gate: None when the recording holds no speech (Whisper invents text from
@@ -268,6 +281,12 @@ fn lower_priority() {
 #[cfg(test)]
 mod tests {
     use super::clean;
+    #[test]
+    fn timeout_grows_with_the_recording() {
+        assert_eq!(super::timeout(0).as_secs(), 120);
+        assert_eq!(super::timeout(16000 * 600).as_secs(), 120 + 3600, "10 minutes: 62 minutes");
+    }
+
     #[test]
     fn drops_non_speech_output() {
         assert_eq!(clean(" [BLANK_AUDIO] "), "");

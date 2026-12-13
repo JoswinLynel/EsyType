@@ -47,10 +47,12 @@ Set-Content (Join-Path $lad 'EsyAI\EsyType\settings.json') '{"model":"base","thr
 
 # Target window owned by this test
 $textFile = Join-Path $Work 'target-text.txt'; Set-Content $textFile '' -Encoding ascii
-$tgt = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'target-window.ps1')`"", '-Out', "`"$textFile`"", '-Kind', 'RichTextBox' -PassThru
+$tgt = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'target-window.ps1')`"", '-Out', "`"$textFile`"", '-Kind', 'RichTextBox' -PassThru -NoNewWindow
 $h = [IntPtr]::Zero
 for ($i = 0; $i -lt 40 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250; $h = [R]::FindWindow([NullString]::Value, 'esytype-e2e-target') }
 if ($h -eq [IntPtr]::Zero) { throw 'target window missing' }
+# a stop anywhere below still closes what this test started (by id), so nothing is left running
+trap { if ($app) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }; if ($second -and -not $second.HasExited) { Stop-Process -Id $second.Id -Force -ErrorAction SilentlyContinue }; Stop-Process -Id $tgt.Id -Force -ErrorAction SilentlyContinue; break }
 function Text { for ($i = 0; $i -lt 40; $i++) { try { return ([IO.File]::ReadAllText($textFile)).Trim() } catch [IO.IOException] { Start-Sleep -Milliseconds 25 } }; throw 'could not read the test window text' }
 function Focus { [void](New-Object -ComObject WScript.Shell).AppActivate('esytype-e2e-target'); Start-Sleep -Milliseconds 250; [R]::SetForegroundWindow($h) | Out-Null; Start-Sleep -Milliseconds 250; [R]::GetForegroundWindow() -eq $h }
 # Reads the box until two reads agree, so a half-written file is never mistaken for the real contents.

@@ -21,6 +21,8 @@ pub struct Recording {
     handle: JoinHandle<Result<Vec<f32>, String>>,
     /// The chosen microphone was not found, so the Windows default is being used.
     pub fell_back: bool,
+    /// Set when the microphone failed while recording (unplugged): Windows' reason.
+    pub lost: Arc<Mutex<Option<String>>>,
 }
 
 impl Recording {
@@ -32,27 +34,46 @@ impl Recording {
 }
 
 /// `on_level` gets 0..1 about every 40 ms; `on_live` fires once, when the first real samples arrive,
-/// so the "recording" cue never shows while the microphone is still opening.
+/// so the "recording" cue never shows while the microphone is still opening. `on_lost` fires once if the microphone
+/// fails while recording (what it recorded until then is kept).
 pub fn start(
     mic: Option<String>,
     on_level: impl Fn(f32) + Send + 'static,
     on_live: impl FnOnce() + Send + 'static,
+    on_lost: impl FnOnce() + Send + 'static,
 ) -> Result<Recording, String> {
     let (stop, stop_rx) = mpsc::channel::<()>();
+    let lost = Arc::new(Mutex::new(None::<String>));
     #[cfg(feature = "e2e")]
     if let Ok(file) = std::env::var("ESYTYPE_TEST_AUDIO") {
+        // ESYTYPE_TEST_MIC_LOST_MS: the microphone "fails" that long after the start, keeping the audio up to there.
+        let lose = std::env::var("ESYTYPE_TEST_MIC_LOST_MS").ok().and_then(|v| v.parse::<u64>().ok());
+        let l = lost.clone();
         let handle = std::thread::spawn(move || {
             let b = std::fs::read(file).map_err(|e| e.to_string())?;
             on_live();
+            let (t, mut on_lost) = (std::time::Instant::now(), Some(on_lost));
             while stop_rx.recv_timeout(Duration::from_millis(40)) == Err(RecvTimeoutError::Timeout) {
                 on_level(0.5);
+                if lose.is_some_and(|ms| t.elapsed().as_millis() as u64 >= ms) {
+                    if let Some(f) = on_lost.take() {
+                        *l.lock().unwrap() = Some("test: device unplugged".into());
+                        f();
+                    }
+                }
             }
-            Ok(b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+            let pcm: Vec<f32> = b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            Ok(match lose {
+                Some(ms) => pcm[..pcm.len().min(ms as usize * 16)].to_vec(),
+                None => pcm,
+            })
         });
-        return Ok(Recording { stop, handle, fell_back: false });
+        return Ok(Recording { stop, handle, fell_back: false, lost });
     }
     let (ready_tx, ready_rx) = mpsc::channel::<Result<bool, String>>();
+    let l = lost.clone();
     let handle = std::thread::spawn(move || {
+        let lost = l;
         let host = cpal::default_host();
         let chosen = mic.as_ref().and_then(|name| host.input_devices().ok().and_then(|mut ds| ds.find(|d| &device_name(d) == name)));
         let fell_back = mic.is_some() && chosen.is_none();
@@ -73,10 +94,10 @@ pub fn start(
         let buf = Arc::new(Mutex::new(Vec::<f32>::with_capacity(rate as usize * 30)));
         let level = Arc::new(AtomicU32::new(0));
         let stream = match config.sample_format() {
-            cpal::SampleFormat::F32 => build::<f32>(&device, &config.into(), channels, buf.clone(), level.clone()),
-            cpal::SampleFormat::I16 => build::<i16>(&device, &config.into(), channels, buf.clone(), level.clone()),
-            cpal::SampleFormat::I32 => build::<i32>(&device, &config.into(), channels, buf.clone(), level.clone()),
-            cpal::SampleFormat::U16 => build::<u16>(&device, &config.into(), channels, buf.clone(), level.clone()),
+            cpal::SampleFormat::F32 => build::<f32>(&device, &config.into(), channels, buf.clone(), level.clone(), lost.clone()),
+            cpal::SampleFormat::I16 => build::<i16>(&device, &config.into(), channels, buf.clone(), level.clone(), lost.clone()),
+            cpal::SampleFormat::I32 => build::<i32>(&device, &config.into(), channels, buf.clone(), level.clone(), lost.clone()),
+            cpal::SampleFormat::U16 => build::<u16>(&device, &config.into(), channels, buf.clone(), level.clone(), lost.clone()),
             f => Err(format!("Unsupported microphone sample format: {f}")),
         };
         let stream = match stream.and_then(|s| s.play().map(|_| s).map_err(|e| e.to_string())) {
@@ -87,7 +108,7 @@ pub fn start(
             }
         };
         let _ = ready_tx.send(Ok(fell_back));
-        let mut on_live = Some(on_live);
+        let (mut on_live, mut on_lost) = (Some(on_live), Some(on_lost));
         loop {
             match stop_rx.recv_timeout(Duration::from_millis(40)) {
                 Err(RecvTimeoutError::Timeout) => {
@@ -95,6 +116,11 @@ pub fn start(
                         (on_live.take().unwrap())();
                     }
                     on_level(f32::from_bits(level.load(Ordering::Relaxed)));
+                    if lost.lock().unwrap().is_some() {
+                        if let Some(f) = on_lost.take() {
+                            f();
+                        }
+                    }
                 }
                 _ => break,
             }
@@ -104,7 +130,7 @@ pub fn start(
         Ok(resample_to_16k(&raw, rate))
     });
     match ready_rx.recv() {
-        Ok(Ok(fell_back)) => Ok(Recording { stop, handle, fell_back }),
+        Ok(Ok(fell_back)) => Ok(Recording { stop, handle, fell_back, lost }),
         Ok(Err(e)) => {
             let _ = handle.join();
             Err(e)
@@ -119,6 +145,7 @@ fn build<T: SizedSample + Send + 'static>(
     channels: usize,
     buf: Arc<Mutex<Vec<f32>>>,
     level: Arc<AtomicU32>,
+    lost: Arc<Mutex<Option<String>>>,
 ) -> Result<cpal::Stream, String>
 where
     f32: FromSample<T>,
@@ -137,7 +164,15 @@ where
                 let rms = (sum / (data.len() / channels).max(1) as f32).sqrt();
                 level.store((rms * 8.0).min(1.0).to_bits(), Ordering::Relaxed); // x8: speech RMS is ~0.02-0.1
             },
-            |e| eprintln!("microphone stream error: {e}"),
+            move |e: cpal::Error| {
+                // A device unplugged (or taken away) ends the stream: the recording stops with what it has. A glitch,
+                // a refused priority boost or a reroute to the new default device leaves it running.
+                if !matches!(e.kind(), cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied | cpal::ErrorKind::DeviceChanged) {
+                    if let Ok(mut l) = lost.lock() {
+                        l.get_or_insert_with(|| e.to_string());
+                    }
+                }
+            },
             None,
         )
         .map_err(|e| e.to_string())
@@ -195,7 +230,7 @@ mod mic_tests {
     fn records_from_default_mic() {
         let live = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let l = live.clone();
-        let rec = super::start(None, |_| {}, move || l.store(true, std::sync::atomic::Ordering::SeqCst)).expect("open microphone");
+        let rec = super::start(None, |_| {}, move || l.store(true, std::sync::atomic::Ordering::SeqCst), || {}).expect("open microphone");
         std::thread::sleep(std::time::Duration::from_millis(1200));
         let pcm = rec.finish().unwrap();
         assert!(live.load(std::sync::atomic::Ordering::SeqCst), "samples arrived");

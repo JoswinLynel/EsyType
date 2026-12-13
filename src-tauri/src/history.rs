@@ -298,6 +298,10 @@ impl History {
                 let _ = std::fs::remove_file(b);
             }
         }
+        // Dictations already counted in the usage totals (0.14), by recording id, so a recording tried again after a
+        // failed History save is not counted twice. Outside the numbered migrations on purpose: an older EsyType
+        // ignores the table instead of refusing the whole database. Holds times only, never text.
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS usage_counted (dictation TEXT PRIMARY KEY, at INTEGER NOT NULL)").map_err(err)?;
         Ok(History { conn, path: path.to_path_buf() })
     }
 
@@ -365,23 +369,52 @@ impl History {
         Ok(serde_json::json!({ "dictations": n, "words": words, "not_inserted": failed, "apps": apps }))
     }
 
-    /// Counts a finished dictation in today's usage totals (numbers only), whether or not History is on.
+    /// Counts a finished dictation in today's usage totals (numbers only), whether or not History is on. With the id of
+    /// its recording (`dictation`), only once: a second call for the same id changes nothing and returns false.
     // shortcut: a dictation later undone still counts; subtract it in mark_undone if Insights needs exact figures.
-    pub fn add_usage(&self, words: i64, audio_ms: i64, processing_ms: i64, kind: &str) -> Result<(), String> {
+    pub fn add_usage(&self, dictation: Option<&str>, words: i64, audio_ms: i64, processing_ms: i64, kind: &str) -> Result<bool, String> {
+        self.conn.execute_batch("BEGIN").map_err(err)?;
+        let first = match dictation {
+            Some(id) => self.conn.execute("INSERT OR IGNORE INTO usage_counted (dictation, at) VALUES (?1, ?2)", params![id, now_ms()]).map(|n| n == 1),
+            None => Ok(true),
+        };
+        match first {
+            Ok(false) => return self.conn.execute_batch("COMMIT").map(|_| false).map_err(err),
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                return Err(err(e));
+            }
+            Ok(true) => {}
+        }
         self.conn
-            .execute_batch("BEGIN")
-            .and_then(|_| self.conn.execute(
+            .execute(
                 "INSERT INTO usage_days (day, dictations, words, audio_ms, processing_ms) VALUES (date('now', 'localtime'), 1, ?1, ?2, ?3)
                  ON CONFLICT(day) DO UPDATE SET dictations = dictations + 1, words = words + ?1, audio_ms = audio_ms + ?2, processing_ms = processing_ms + ?3",
                 params![words, audio_ms, processing_ms],
-            ))
+            )
             .and_then(|_| self.conn.execute(
                 "INSERT INTO usage_apps (day, kind, words) VALUES (date('now', 'localtime'), ?1, ?2)
                  ON CONFLICT(day, kind) DO UPDATE SET words = words + ?2",
                 params![kind, words],
             ))
             .and_then(|_| self.conn.execute_batch("COMMIT"))
+            .map(|_| true)
             .map_err(|e| { let _ = self.conn.execute_batch("ROLLBACK"); err(e) })
+    }
+
+    /// The recording `dictation` is gone (done with or discarded): it can no longer be counted again.
+    pub fn usage_forget(&self, dictation: &str) -> Result<(), String> {
+        self.conn.execute("DELETE FROM usage_counted WHERE dictation = ?1", params![dictation]).map(|_| ()).map_err(err)
+    }
+
+    /// At start: forgets every id but those of the recordings still kept (`keep`).
+    pub fn usage_keep_only(&self, keep: &[String]) -> Result<(), String> {
+        let mut st = self.conn.prepare("SELECT dictation FROM usage_counted").map_err(err)?;
+        let ids: Vec<String> = st.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+        for id in ids.iter().filter(|id| !keep.contains(id)) {
+            self.usage_forget(id)?;
+        }
+        Ok(())
     }
 
     /// For Insights: every day with dictation in the last 140 days, oldest first; words per kind of app this week
@@ -640,6 +673,16 @@ impl History {
         self.meetings_recent(i64::MAX)?.into_iter().find(|m| m.id == id).ok_or_else(|| "That meeting no longer exists.".to_string())
     }
 
+    /// EsyMeet: whether a meeting is still in the database (its kept audio goes when it does not).
+    /// Crash recovery (0.14): whether a dictation of exactly `audio_ms` was saved at or after `since_ms`.
+    pub fn dictation_saved_since(&self, audio_ms: i64, since_ms: i64) -> Result<bool, String> {
+        self.conn.query_row("SELECT EXISTS(SELECT 1 FROM transcripts WHERE audio_ms = ?1 AND created_at >= ?2)", params![audio_ms, since_ms], |r| r.get(0)).map_err(err)
+    }
+
+    pub fn meeting_exists(&self, id: i64) -> Result<bool, String> {
+        self.conn.query_row("SELECT EXISTS(SELECT 1 FROM meetings WHERE id = ?1)", params![id], |r| r.get(0)).map_err(err)
+    }
+
     /// EsyMeet: deletes a meeting and its transcript (the lines go with it), wiped from the log too.
     pub fn meeting_delete(&self, id: i64) -> Result<(), String> {
         self.conn.execute("DELETE FROM meetings WHERE id = ?1", params![id]).map_err(err)?;
@@ -780,7 +823,7 @@ mod tests {
         let h = History::open(&p).unwrap();
         let u = h.usage().unwrap();
         assert_eq!((u.words, u.audio_ms, u.dictations, u.streak), (3, 3000, 1, 1));
-        h.add_usage(5, 2000, 400, "Chat").unwrap();
+        h.add_usage(None, 5, 2000, 400, "Chat").unwrap();
         h.clear_all().unwrap(); // clearing History keeps the totals
         let u = h.usage().unwrap();
         assert_eq!((u.words, u.audio_ms, u.dictations, u.streak), (8, 5000, 2, 1));
@@ -814,7 +857,7 @@ mod tests {
         assert_eq!(app_kind(Some("Slack.exe")), "Chat");
         let u = h.usage().unwrap();
         assert_eq!(u.processing_ms, 100 * (exes.len() as i64 + 1), "processing time filled from History");
-        h.add_usage(3, 1000, 200, "Email").unwrap();
+        h.add_usage(None, 3, 1000, 200, "Email").unwrap();
         let i = h.insights().unwrap();
         assert!(i["apps_week"].as_array().unwrap().iter().any(|a| a["kind"] == "Email" && a["words"] == want["Email"] + 3), "this week: History's Email words and the new 3");
         assert_eq!(i["days"].as_array().unwrap().len(), 1);
@@ -920,7 +963,9 @@ mod tests {
         assert_eq!(h.meetings_purge(30).unwrap(), 1);
         assert!(h.meeting_lines(m).unwrap().is_empty() && h.meeting(cut).is_ok());
         assert_eq!(indexed(), 0, "a deleted meeting's lines leave the search index too");
+        assert!(h.meeting_exists(cut).unwrap());
         h.meeting_delete(cut).unwrap();
+        assert!(!h.meeting_exists(cut).unwrap());
         assert!(h.meetings_recent(10).unwrap().is_empty());
         h.meeting_line(h.meeting_start("Again", None).unwrap(), "you", 0, 1, "x").unwrap();
         h.clear_everything().unwrap();
@@ -1087,5 +1132,29 @@ mod tests {
         let before = std::fs::read(&p).unwrap();
         assert!(History::open(&p).is_err());
         assert_eq!(std::fs::read(&p).unwrap(), before);
+    }
+
+    #[test]
+    fn crash_recovery_finds_a_saved_dictation() {
+        let h = History::open(&temp_db("recovery")).unwrap();
+        let before = now_ms();
+        assert!(!h.dictation_saved_since(10_000, before).unwrap(), "nothing saved yet");
+        h.add(None, "hello", "clean", "base", 10_000, 500, "pasted", None).unwrap();
+        assert!(h.dictation_saved_since(10_000, before).unwrap(), "saved after the dictation began: done");
+        assert!(!h.dictation_saved_since(10_001, before).unwrap(), "another length: a different dictation");
+        assert!(!h.dictation_saved_since(10_000, now_ms() + 1000).unwrap(), "saved before it began: a different dictation");
+        // usage: counted once per recording, however often it is tried again; forgotten ids count again
+        let total = |h: &History| -> i64 { h.conn.query_row("SELECT coalesce(sum(dictations), 0) FROM usage_days", [], |r| r.get(0)).unwrap() };
+        let n = total(&h);
+        assert!(h.add_usage(Some("001797111692389"), 3, 1000, 100, "Other").unwrap());
+        assert!(!h.add_usage(Some("001797111692389"), 3, 1000, 100, "Other").unwrap(), "the same recording again");
+        assert!(h.add_usage(None, 2, 500, 50, "Other").unwrap(), "no recording id: always counted");
+        assert_eq!(total(&h), n + 2);
+        h.usage_keep_only(&["001797111692389".to_string()]).unwrap();
+        assert!(!h.add_usage(Some("001797111692389"), 3, 1000, 100, "Other").unwrap(), "still kept: still counted");
+        h.usage_forget("001797111692389").unwrap();
+        assert!(h.add_usage(Some("001797111692389"), 3, 1000, 100, "Other").unwrap());
+        h.usage_keep_only(&[]).unwrap();
+        assert_eq!(h.conn.query_row("SELECT count(*) FROM usage_counted", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 }

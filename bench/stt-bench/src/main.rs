@@ -96,6 +96,13 @@ fn main() {
             let (secs, cpu) = (t.elapsed().as_secs_f64(), cpu_s() - c0);
             let text: String = state.as_iter().map(|s| s.to_str_lossy().map(|c| c.into_owned()).unwrap_or_default()).collect();
             let text = if on("ESYTYPE_BENCH_DEDUP") { dedup(&text) } else { text };
+            if on("ESYTYPE_BENCH_SEGMENTS") {
+                // where each segment starts and ends (seconds) and its word count: shows skipped audio (0.14 study)
+                for seg in state.as_iter() {
+                    let words = seg.to_str_lossy().map(|c| c.split_whitespace().count()).unwrap_or(0);
+                    eprintln!("segment {:.2}-{:.2} s, {words} words", seg.start_timestamp() as f64 / 100.0, seg.end_timestamp() as f64 / 100.0);
+                }
+            }
             println!("{{\"model\":\"{}\",\"threads\":{},\"short_ctx\":{},\"clip\":\"{}\",\"audio_s\":{:.2},\"run\":{},\"transcribe_s\":{:.3},\"rtf\":{:.4},\"cpu_s\":{:.2},\"cpu_cores_avg\":{:.2},\"text\":\"{}\"}}",
                 esc(model), threads, short_ctx, esc(clip), audio_s, run, secs, secs / audio_s, cpu, cpu / secs, esc(text.trim()));
         }

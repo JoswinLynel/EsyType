@@ -28,7 +28,7 @@ $current = Join-Path $Work 'current.f32'
 $env:LOCALAPPDATA = $lad; $env:ESYTYPE_TEST_AUDIO = $current
 $app = Start-Process $Exe -PassThru -RedirectStandardError (Join-Path $Work 'acc-trace.txt')
 $tf = Join-Path $Work 'acc-target.txt'; Set-Content $tf '' -Encoding ascii
-$tgt = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'target-window.ps1')`"", '-Out', "`"$tf`"", '-Kind', 'RichTextBox' -PassThru
+$tgt = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'target-window.ps1')`"", '-Out', "`"$tf`"", '-Kind', 'RichTextBox' -PassThru -NoNewWindow
 Start-Sleep 9
 $h = [A]::FindWindow([NullString]::Value, 'esytype-e2e-target'); $pill = [A]::FindWindow([NullString]::Value, 'EsyType recording')
 function Text { for ($i = 0; $i -lt 40; $i++) { try { return ([IO.File]::ReadAllText($tf)).Trim() } catch { Start-Sleep -Milliseconds 25 } }; throw 'read failed' }

@@ -154,7 +154,7 @@ export function HistoryPrivacy({ settings, save }: { settings: HistorySettings; 
             save({ history_keep_raw: on });
           }} />
         </div>
-        <p className="small">History is stored only on this PC. Audio recordings are never saved.</p>
+        <p className="small">History is stored only on this PC. A dictation’s recording is kept only until its text is typed and saved, or, if that did not finish, until you try again or discard it.</p>
     </>
   );
 }
@@ -249,7 +249,7 @@ export function HistoryPage({ settings, available, dbError, openPrivacy, tryIt }
           <button className="btn sm danger" aria-label="Delete all history" disabled={!stats || stats.dictations === 0} onClick={clearAll}>Delete all</button>
         </>}
         hero={{ headline: ["Everything you’ve ", "said", ", kept on this PC."], glow: "var(--et-glow-history)",
-        message: "Your dictations, stored only on this PC for as long as you choose. Audio is never saved.", actions: chips }} />
+        message: "Your dictations, stored only on this PC for as long as you choose. Audio is not saved.", actions: chips }} />
       {!available ? (
         <Banner tone="red">History is unavailable{dbError ? `: ${dbError}` : "."} Dictation still works normally.</Banner>
       ) : <>
