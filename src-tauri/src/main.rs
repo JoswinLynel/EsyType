@@ -2173,9 +2173,31 @@ fn watch_hold_release(app: &AppHandle, sc: Shortcut) {
     });
 }
 
+/// Whether a shortcut event is a real press or release. Holding a shortcut repeats its key, and Windows reports some of
+/// those repeats as more presses despite MOD_NOREPEAT: they made a held hands-free shortcut stop the dictation it had
+/// just started ("No speech heard"). Only the first press counts until the release; extra releases are dropped too.
+fn first_event(held: &mut Vec<u32>, id: u32, pressed: bool) -> bool {
+    match held.iter().position(|&h| h == id) {
+        Some(_) if pressed => false,
+        None if pressed => {
+            held.push(id);
+            true
+        }
+        Some(i) => {
+            held.swap_remove(i);
+            true
+        }
+        None => false,
+    }
+}
+
 fn on_shortcut(app: &AppHandle, sc: &Shortcut, state: ShortcutState) {
     let now = Instant::now();
     trace!("shortcut {:?} {:?}", sc, state);
+    static HELD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+    if !first_event(&mut HELD.lock().unwrap_or_else(|e| e.into_inner()), sc.id(), state == ShortcutState::Pressed) {
+        return;
+    }
     let s = app.state::<Shared>();
     let (ptt, toggle) = *s.keys.lock().unwrap();
     let (undo_key, paste_key) = *s.extra_keys.lock().unwrap();
@@ -2207,6 +2229,13 @@ fn on_shortcut(app: &AppHandle, sc: &Shortcut, state: ShortcutState) {
     } else if *sc == toggle && state == ShortcutState::Pressed {
         match current {
             None => start(app, Mode::Toggle, now),
+            // Holding push to talk and adding Shift (or Space landing a moment before Shift) goes hands-free.
+            Some((Mode::Hold, _)) => {
+                if let Some(d) = s.dictation.lock().unwrap().as_mut() {
+                    d.mode = Mode::Toggle; // the push-to-talk release watcher stops watching
+                }
+                pill(app, "recording", "hands-free");
+            }
             Some(_) => stop(app),
         }
     }
@@ -3506,6 +3535,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn held_shortcut_counts_once() {
+        let mut held = Vec::new();
+        assert!(first_event(&mut held, 7, true), "the press");
+        assert!(!first_event(&mut held, 7, true), "key repeat while held");
+        assert!(first_event(&mut held, 9, true), "another shortcut is separate");
+        assert!(first_event(&mut held, 7, false), "the release");
+        assert!(!first_event(&mut held, 7, false), "a second release");
+        assert!(first_event(&mut held, 7, true), "pressed again: counts");
+    }
 
     #[test]
     fn tray_dot_while_dictating() {
