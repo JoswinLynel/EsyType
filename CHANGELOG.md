@@ -2,9 +2,14 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
-## 0.14 reliability milestone (unreleased, in progress since 2026-12-12)
+## 0.14.0 (2026-12-13)
 
-Never silently lose dictated words or meeting transcripts (owner approval, 12 Dec 2026). Record: `docs/testing/2026-12-12-reliability-0.14.md`. Not committed or released yet.
+Reliability: dictated words and meeting transcripts are no longer lost silently (owner approval, 12 Dec 2026; released on the owner's instruction, 13 Dec 2026). Record: `docs/testing/2026-12-12-reliability-0.14.md`.
+
+- **Download:** `download/EsyType_0.14.0_x64-setup.exe`, SHA-256 `5a1dac4e393e7a73f1d020279844adf5b088d5196ce00312331cb74590d629c4`. `download/latest.json` says 0.14.0, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.14.0](https://github.com/JoswinLynel/EsyType/releases/tag/v0.14.0). The release program needs no Visual C++ runtime DLL.
+- **Not run before release** (Windows focus protection kept the test window behind other windows, so no keys were sent; testing doc 8.8): crash recovery cases E–I, the long-dictation cases, History, accuracy, clipboard, reliability and restart.
+- **Known issues, still open:** a long dictation can lose its last sentences (speech engine; not changed until the real-voice baseline); Windows shutting down during a transcription is not handled; recordings waiting for Try again are stored unencrypted in the user's own data folder.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
 
 - **Meetings:** a piece that cannot be transcribed or saved keeps its audio, is retried at the next start or with Retry, and is added at its own time without duplicates. The meeting shows "Not all transcribed" until then.
 - **Dictation:** a dictation that fails (engine error, a crash in the pipeline, or Quit while transcribing) keeps its recording. The Dictation page offers Try again (copies the text) and Discard. A crash inside a dictation no longer leaves EsyType unusable.
@@ -17,7 +22,7 @@ Never silently lose dictated words or meeting transcripts (owner approval, 12 De
 - **Stuck transcription:** a time limit (2 min plus 6 s per second of audio) returns EsyType to a usable state and keeps the recording.
 - **Uninstall:** "Also delete…" now removes meeting audio, kept dictations, the problem log, window state and app icons. Only EsyType's file names are deleted, and folder links are not followed.
 - **Privacy wording:** a dictation's recording is on disk only until its text is typed and saved (kept longer only for Try again, until you try again or discard it).
-- **Tests:** unit 93/93 (5 skipped by design); crash recovery 22/22 (after the final review: cases A–D 14/14, E–I to rerun); dictation recovery 13/13; History page 37/37; Insights 16/16; meeting retry 13/13, dictation recovery 13/13, meeting crash recovery 14/14, uninstall clean-up 11/11 (rerun 13 Dec in the real environment, with in-progress recordings).
+- **Tests:** unit 93/93 (5 skipped by design); dictation (Ctrl+Space) 13/13; crash recovery 22/22 (after the final review: cases A–D 14/14, E–I not rerun); dictation recovery 13/13; History page 37/37; Insights 16/16; meeting retry 13/13, meeting crash recovery 14/14, uninstall clean-up 11/11 (rerun 13 Dec in the real environment, with in-progress recordings).
 - **Long dictations** of 2, 5 and 10 minutes measured. Found: Base once dropped the last 17 words of a 2-minute recording, without an error. Not fixed until the real-voice baseline is recorded.
 
 ## 0.13.2 (2026-12-11)
