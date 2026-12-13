@@ -2,6 +2,17 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.14.1 (2026-12-13)
+
+Fixes hands-free (Ctrl+Shift+Space) stopping itself with "No speech heard" (reported by the owner, 13 Dec 2026; released on the owner's instruction).
+
+- **Download:** `download/EsyType_0.14.1_x64-setup.exe`, SHA-256 `4d4ad9388522a95bd309a83e37c772c1130af4203fc23c67f3757fdf6501ef42`. `download/latest.json` says 0.14.1, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.14.1](https://github.com/JoswinLynel/EsyType/releases/tag/v0.14.1). The release program needs no Visual C++ runtime DLL.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
+
+- **Fixed:** holding the hands-free shortcut for more than about half a second made Windows repeat the key, and some repeats arrived as new presses despite MOD_NOREPEAT. The second press stopped the dictation it had just started, so a near-empty recording gave "No speech heard". Now only the first press of a held shortcut counts until it is released (all shortcuts, including Undo and Paste last).
+- **Changed:** pressing the hands-free shortcut during a push-to-talk dictation (holding Ctrl+Space and adding Shift, or Space landing a moment before Shift) switches it to hands-free instead of stopping it.
+- **Tests:** unit 94/94 (new: a held shortcut counts once; 5 skipped by design; the timing test `style_is_fast` failed once on battery and passed when rerun). Test build with Ctrl+F9 / Ctrl+Shift+F9 (the same overlap, so the installed EsyType was not triggered): a clean press, a held press with key repeat and Shift let go first, and Space before Shift. Before the fix: started, stopped about 0.5 s later, started again. After: started once, stopped only by the second press. With the real microphone, hands-free recorded the full 12 to 14 s until the second press. Not tested with the owner's own voice; recognition and audio capture are unchanged.
+
 ## 0.14.0 (2026-12-13)
 
 Reliability: dictated words and meeting transcripts are no longer lost silently (owner approval, 12 Dec 2026; released on the owner's instruction, 13 Dec 2026). Record: `docs/testing/2026-12-12-reliability-0.14.md`.

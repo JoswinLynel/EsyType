@@ -6,18 +6,18 @@
 Hold a shortcut, speak, release. Your words are turned into text on your own PC and typed wherever your cursor is.<br>
 No account, no cloud, no subscription, no usage limit.</p>
 
-<p align="center"><a href="https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.14.0_x64-setup.exe"><b>⬇ Download EsyType 0.14.0 for Windows</b></a> (6.1 MB, 64-bit Windows 10 or 11)</p>
+<p align="center"><a href="https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.14.1_x64-setup.exe"><b>⬇ Download EsyType 0.14.1 for Windows</b></a> (6.1 MB, 64-bit Windows 10 or 11)</p>
 
 ![EsyType: hold the shortcut, speak, release](docs/images/dictation-0.13.2.png)
 
 ## Install
 
-1. Download [`EsyType_0.14.0_x64-setup.exe`](https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.14.0_x64-setup.exe). The link downloads it straight away.
+1. Download [`EsyType_0.14.1_x64-setup.exe`](https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.14.1_x64-setup.exe). The link downloads it straight away.
 2. Run it. The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**.
 3. EsyType installs for your Windows account only. No administrator rights are needed.
 4. On first start, EsyType asks you to pick a speech model and downloads it once. After that it works fully offline.
 
-SHA-256 of the installer: `5a1dac4e393e7a73f1d020279844adf5b088d5196ce00312331cb74590d629c4`
+SHA-256 of the installer: `4d4ad9388522a95bd309a83e37c772c1130af4203fc23c67f3757fdf6501ef42`
 
 To remove it: Windows Settings → Apps → EsyType → Uninstall. Tick "Also delete my settings, History, notes and downloaded speech models" if you want nothing left behind: that also removes meeting audio still waiting to be transcribed, kept dictations, the problem log and the app icon cache. Unticked, all of it stays for a reinstall.
 
@@ -84,7 +84,7 @@ Full records: [docs/testing/2026-11-22-product-names.md](docs/testing/2026-11-22
 
 ## Project status
 
-Version **0.14.0**: reliability (a dictation or meeting piece that fails or is cut off by a crash keeps its recording for Try again, and nothing is typed, saved or counted twice), on the 0.11.0 design ([before and after](docs/design/unslop-2026-12-09)) with a sidebar you can hide, a blue and amber glow behind the window and program logos on Dictation, History and Style. Dictation, EsyMeet meeting transcription with meeting search, update notification, Help & contact, the new design with Insights, one-key push to talk, light and dark themes, Clean mode, Dictionary, built-in product names, Snippets, Styles, Undo, History, Scratchpad, backup and the Windows installer are done and pass automated tests. Next: recognition accuracy on real voices, then optional AI enhancement (see [ROADMAP.md](ROADMAP.md)). Exactly what exists: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+Version **0.14.1**: hands-free (Ctrl+Shift+Space) no longer stops itself when the keys are held; 0.14.0 brought reliability (a dictation or meeting piece that fails or is cut off by a crash keeps its recording for Try again, and nothing is typed, saved or counted twice), on the 0.11.0 design ([before and after](docs/design/unslop-2026-12-09)) with a sidebar you can hide, a blue and amber glow behind the window and program logos on Dictation, History and Style. Dictation, EsyMeet meeting transcription with meeting search, update notification, Help & contact, the new design with Insights, one-key push to talk, light and dark themes, Clean mode, Dictionary, built-in product names, Snippets, Styles, Undo, History, Scratchpad, backup and the Windows installer are done and pass automated tests. Next: recognition accuracy on real voices, then optional AI enhancement (see [ROADMAP.md](ROADMAP.md)). Exactly what exists: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Documents
 
