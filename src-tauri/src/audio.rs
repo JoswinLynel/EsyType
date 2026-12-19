@@ -51,15 +51,10 @@ pub fn start(
         let l = lost.clone();
         let handle = std::thread::spawn(move || {
             let b = std::fs::read(file).map_err(|e| e.to_string())?;
-            let pcm: Vec<f32> = b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
             on_live();
             let (t, mut on_lost) = (std::time::Instant::now(), Some(on_lost));
-            let mut at = 0;
             while stop_rx.recv_timeout(Duration::from_millis(40)) == Err(RecvTimeoutError::Timeout) {
-                // The recording's own voice level, 40 ms at a time, scaled as the microphone's is (the pill moves as in use).
-                let w = &pcm[at.min(pcm.len())..(at + 640).min(pcm.len())];
-                at += 640;
-                on_level(if w.is_empty() { 0.0 } else { ((w.iter().map(|v| v * v).sum::<f32>() / w.len() as f32).sqrt() * 8.0).min(1.0) });
+                on_level(0.5);
                 if lose.is_some_and(|ms| t.elapsed().as_millis() as u64 >= ms) {
                     if let Some(f) = on_lost.take() {
                         *l.lock().unwrap() = Some("test: device unplugged".into());
@@ -67,6 +62,7 @@ pub fn start(
                     }
                 }
             }
+            let pcm: Vec<f32> = b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
             Ok(match lose {
                 Some(ms) => pcm[..pcm.len().min(ms as usize * 16)].to_vec(),
                 None => pcm,
