@@ -6,28 +6,79 @@
 Hold a shortcut, speak, release. Your words are turned into text on your own PC and typed wherever your cursor is.<br>
 No account, no cloud, no subscription, no usage limit.</p>
 
-<p align="center"><a href="https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.14.1_x64-setup.exe"><b>⬇ Download EsyType 0.14.1 for Windows</b></a> (6.1 MB, 64-bit Windows 10 or 11)</p>
+<p align="center"><a href="https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.14.2_x64-setup.exe"><b>⬇ Download EsyType 0.14.2 for Windows</b></a> (6.1 MB, 64-bit Windows 10 or 11)<br>
+On a Mac? <a href="https://github.com/JoswinLynel/EsyType/releases/download/v0.14.2/EsyType-0.7.4.dmg"><b>⬇ Download EsyType 0.7.4 for Mac</b></a> (10 MB, macOS 14 or later) · <a href="https://github.com/niksom406/EsyType">Mac repository</a></p>
 
 ![EsyType: hold the shortcut, speak, release](docs/images/dictation-0.13.2.png)
 
 ## Install
 
-1. Download [`EsyType_0.14.1_x64-setup.exe`](https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.14.1_x64-setup.exe). The link downloads it straight away.
+1. Download [`EsyType_0.14.2_x64-setup.exe`](https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.14.2_x64-setup.exe). The link downloads it straight away.
 2. Run it. The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**.
 3. EsyType installs for your Windows account only. No administrator rights are needed.
 4. On first start, EsyType asks you to pick a speech model and downloads it once. After that it works fully offline.
 
-SHA-256 of the installer: `4d4ad9388522a95bd309a83e37c772c1130af4203fc23c67f3757fdf6501ef42`
+SHA-256 of the installer: `59c4e993c5f99016862551a4aacf9784a17513efde029fe72e507353a2e3c173`
+
+### On a Mac
+
+EsyType for Mac is its own app, built in its own repository: **[github.com/niksom406/EsyType](https://github.com/niksom406/EsyType)** (MIT licence). Its newest version is always on [its Releases page](https://github.com/niksom406/EsyType/releases/latest); a copy of 0.7.4 is attached to this repository's [v0.14.2 release](https://github.com/JoswinLynel/EsyType/releases/tag/v0.14.2).
+
+1. Download `EsyType-0.7.4.dmg` (SHA-256 `d1c58850d2258688bdcb26968fdc4b1d5f189376d13ec5be272a59b864b8f41d`), open it and drag **EsyType** into **Applications**.
+2. It is not notarised by Apple yet, so the first time macOS refuses to open it: open **System Settings ▸ Privacy & Security**, click **Open Anyway** next to EsyType and confirm. Once per version.
+3. The welcome guide asks for the microphone, Accessibility (to type) and, for the Right ⌥ hold key only, Input Monitoring, then downloads a speech model.
+
+On the Mac, hold **Right ⌥** to dictate, or press **⌃⌥Space** for hands-free. The rest of this page describes the Windows app.
+
+### Removing EsyType
 
 To remove it: Windows Settings → Apps → EsyType → Uninstall. Tick "Also delete my settings, History, notes and downloaded speech models" if you want nothing left behind: that also removes meeting audio still waiting to be transcribed, kept dictations, the problem log and the app icon cache. Unticked, all of it stays for a reinstall.
 
-## How it works
+## Quick start
 
-1. **Hold `Ctrl+Space`, speak, release.** Or press `Ctrl+Shift+Space` to start and again to stop. `Esc` cancels. You can change both shortcuts in Settings.
-2. A small pill shows that EsyType is listening, then working.
-3. Your speech is transcribed **on your PC** by [whisper.cpp](https://github.com/ggerganov/whisper.cpp). A voice-activity detector (Silero VAD) skips silence.
-4. The text is tidied up and typed **into the window you started in**. If that window has gone, EsyType copies the text instead of typing it somewhere else.
-5. Changed your mind? **Undo** for 60 seconds after a dictation, straight from the pill.
+1. **Click into any text field**: an email, a chat, Word, a browser, a code editor.
+2. **Hold `Ctrl+Space` and speak.** The recording pill appears at the bottom of the screen at once and shows your voice level.
+3. **Let go.** Your speech is transcribed **on your PC** by [whisper.cpp](https://github.com/ggerganov/whisper.cpp) (a voice-activity detector, Silero VAD, skips silence). EsyType tidies the text, applies your Dictionary, Snippets and the style for that app, and types it **into the window you started in**.
+4. **Check it.** The pill says where the text went, with **Undo** for 60 seconds. If that window has gone, the text is copied instead and the pill tells you.
+
+Prefer not to hold a key? Press **`Ctrl+Shift+Space`** to dictate hands-free, then press it again (or the pill's stop button) to finish. **`Esc`** always cancels.
+
+## The recording pill
+
+<p align="center">
+  <img src="docs/images/pill-recording-0.14.2.png" alt="The pill while recording hands-free: voice level, Hands-free, the time, Stop and Cancel" width="520"><br>
+  <img src="docs/images/pill-typed-0.14.2.png" alt="The pill after typing into Notepad, with Undo" width="520">
+</p>
+
+A small capsule at the bottom of the screen is all you see while you dictate. It never takes the keyboard from the window you are typing in.
+
+| The pill shows | What it means |
+|---|---|
+| **Red dot, moving bars and a timer** | Recording. The bars are your voice level, so you can see the microphone hears you. **Hands-free** and a **stop** button appear in hands-free mode. **×** (or `Esc`) cancels: nothing is typed. |
+| **Transcribing…**, then **Typing…** | Your speech is being turned into text on your PC, then typed. |
+| **Typed · Notepad** with **Undo** | Typed into that program. **Undo** (or `Ctrl+Alt+Z`) takes it back. |
+| **Typed · cleaned** with **Original** | Clean mode tidied what you said. **Original** copies, or **Use original** puts back, exactly what was heard. |
+| **Copied. Press Ctrl+V to paste** | No text field was ready, so nothing was typed somewhere unexpected: the text is on the clipboard. |
+| **Not typed** with **Copy** | The program did not take the text; **Copy** puts it on the clipboard. |
+| **Amber dot and a message** | Something needs you, such as "No speech heard" or a blocked microphone, with what to do. |
+| **Default mic** | The microphone you chose in Settings is not connected, so the Windows default is used. |
+
+The pill is frosted glass while Windows' Transparency effects are on, and solid otherwise; how see-through it is can be set in Settings > General.
+
+## Keyboard shortcuts
+
+| Shortcut | What it does |
+|---|---|
+| Hold `Ctrl+Space` | Push to talk: dictate while held |
+| `Ctrl+Shift+Space` | Hands-free: press to start, press again to stop |
+| Hold `Right Ctrl`, `Right Alt` or `Right Shift` | One-key push to talk (optional; tap twice for hands-free) |
+| `Esc` | Cancel the dictation in progress |
+| `Ctrl+Alt+Z` | Undo the last dictation |
+| `Alt+Shift+Z` | Paste the last dictation again |
+
+All of them can be changed in Settings > Shortcuts.
+
+## More
 
 EsyType lives in the system tray and can start with Windows. English by default; with the Small model it also understands about 30 other languages and can translate them into English.
 
@@ -84,7 +135,7 @@ Full records: [docs/testing/2026-11-22-product-names.md](docs/testing/2026-11-22
 
 ## Project status
 
-Version **0.14.1**: hands-free (Ctrl+Shift+Space) no longer stops itself when the keys are held; 0.14.0 brought reliability (a dictation or meeting piece that fails or is cut off by a crash keeps its recording for Try again, and nothing is typed, saved or counted twice), on the 0.11.0 design ([before and after](docs/design/unslop-2026-12-09)) with a sidebar you can hide, a blue and amber glow behind the window and program logos on Dictation, History and Style. Dictation, EsyMeet meeting transcription with meeting search, update notification, Help & contact, the new design with Insights, one-key push to talk, light and dark themes, Clean mode, Dictionary, built-in product names, Snippets, Styles, Undo, History, Scratchpad, backup and the Windows installer are done and pass automated tests. Next: recognition accuracy on real voices, then optional AI enhancement (see [ROADMAP.md](ROADMAP.md)). Exactly what exists: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+Version **0.14.2**: recording starts the moment you press the shortcut (Windows no longer slows the idle app down), History's Edit window works again, and tidier speech model cards; 0.14.1 fixed hands-free stopping itself; 0.14.0 brought reliability (a dictation or meeting piece that fails or is cut off by a crash keeps its recording for Try again, and nothing is typed, saved or counted twice), on the 0.11.0 design ([before and after](docs/design/unslop-2026-12-09)) with a sidebar you can hide, a blue and amber glow behind the window and program logos on Dictation, History and Style. Dictation, EsyMeet meeting transcription with meeting search, update notification, Help & contact, the new design with Insights, one-key push to talk, light and dark themes, Clean mode, Dictionary, built-in product names, Snippets, Styles, Undo, History, Scratchpad, backup and the Windows installer are done and pass automated tests. Next: recognition accuracy on real voices, then optional AI enhancement (see [ROADMAP.md](ROADMAP.md)). Exactly what exists: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Documents
 

@@ -81,7 +81,7 @@ function ModelCard({ entry, recommended, selected, onSelect, active }: {
   const { model: m, installed, fit } = entry;
   const slow = m.ref_seconds_10s > SLOW_SECONDS;
   const chip = fit === "ram" ? ["red", "Not enough free memory"] : fit === "disk" ? ["red", "Not enough free storage"]
-    : slow ? ["amber", "May feel slow on many PCs"] : ["green", "Fits this PC"];
+    : slow ? ["amber", "Slow on many PCs"] : ["green", "Fits this PC"];
   return (
     <button className={"card" + (selected ? " selected" : "")} onClick={onSelect} aria-pressed={selected}>
       <div className="row" style={{ justifyContent: "space-between" }}>
@@ -91,11 +91,11 @@ function ModelCard({ entry, recommended, selected, onSelect, active }: {
       <div className="small">{m.tagline}</div>
       <dl>
         <dt>Download</dt><dd>{installed ? "Downloaded" : mb(m.bytes)}</dd>
-        <dt>Memory</dt><dd>about {m.peak_ram_mb} MB</dd>
-        <dt>Speed</dt><dd>{m.ref_seconds_10s.toFixed(1)} s per 10 s of speech*</dd>
+        <dt>Memory</dt><dd>{m.peak_ram_mb} MB</dd>
+        <dt>Speed*</dt><dd>{m.ref_seconds_10s.toFixed(1)} s</dd>
         <dt>Languages</dt><dd>{m.languages}</dd>
       </dl>
-      <div style={{ marginTop: 12 }}><span className={"chip " + chip[0]}>{chip[1]}</span></div>
+      <div className="card-foot"><span className={"chip " + chip[0]}>{chip[1]}</span></div>
     </button>
   );
 }
@@ -125,7 +125,7 @@ export function ModelCards({ status, selected, onSelect }: { status: Status; sel
             active={anyInstalled && e.model.id === status.loaded} onSelect={() => onSelect(e.model.id)} />
         ))}
       </div>
-      <p className="small">*Measured on a 4-core Intel laptop without a graphics card. Your PC may be faster or slower. Only the model you choose is downloaded; you can add another later. Every download is checked (SHA-256) before it is used.</p>
+      <p className="small">*Time to type 10 s of speech on a 4-core laptop without a graphics card; yours may differ. Only the model you choose is downloaded, and each download is checked (SHA-256) before use.</p>
     </>
   );
 }

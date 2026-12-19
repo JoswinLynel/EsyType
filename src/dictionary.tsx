@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { PageTop } from "./hero";
 import { invoke } from "@tauri-apps/api/core";
 import { ask, Banner, Empty, exported, focusField, Icon, ListHead, listArrows, NoMatch, SearchBox, SkeletonRows, Switch, toast, toastError, useRefocus } from "./ui";
@@ -36,7 +37,8 @@ function EditSheet({ e, close, saved }: { e: Entry; close: () => void; saved: ()
       toast("Saved."); saved();
     } catch (err) { toastError(err); }
   };
-  return (
+  // On the page, not in the row, so no row or list can cover or clip it.
+  return createPortal(
     <div className="scrim sheet-scrim" onMouseDown={(x) => x.target === x.currentTarget && close()}>
       <div className="dialog sheet" role="dialog" aria-modal="true" aria-label={`Edit ${e.term}`}
         onKeyDown={(x) => {
@@ -70,7 +72,8 @@ function EditSheet({ e, close, saved }: { e: Entry; close: () => void; saved: ()
           <button className="btn primary" onClick={save}>Save</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { PageTop } from "./hero";
 import { importWithPreview } from "./dictionary";
 import { invoke } from "@tauri-apps/api/core";
@@ -49,7 +50,8 @@ function Editor({ initial, onSave, onCancel, saveLabel, triggerId, seed, extra }
         <span className="small">Add:</span>
         {["{date}", "{time}", "{day}"].map((p) => <button key={p} className="btn sm" onClick={() => insert(p)}>{p}</button>)}
       </div>
-      {preview !== body && <p className="small">Preview: <span style={{ whiteSpace: "pre-wrap" }}>{preview}</span></p>}
+      {/* only for placeholders: shown for plain text it flashed in while the preview caught up, moving Save */}
+      {/\{(date|time|day)\}/.test(body) && preview !== body && <p className="small">Preview: <span style={{ whiteSpace: "pre-wrap" }}>{preview}</span></p>}
       <div className="radios" role="radiogroup" aria-label="When to use it">
         <label className="row"><input type="radio" checked={mode === "whole"} onChange={() => setMode("whole")} /><span><b>Whole dictation</b>: only when I say just the trigger</span></label>
         <label className="row"><input type="radio" checked={mode === "anywhere"} onChange={() => setMode("anywhere")} /><span><b>Anywhere</b>: wherever I say it in a sentence (two words or more)</span></label>
@@ -97,7 +99,7 @@ function Row({ s, clash, onChange, deleting }: { s: Snippet; clash: string | nul
       <Switch small on={s.enabled} label={`Use "${s.trigger}"`} set={async (on) => {
         try { await invoke("snip_meta", { id: s.id, category: s.category ?? "", enabled: on }); onChange(); } catch (e) { toastError(e); }
       }} />
-      {editing && (
+      {editing && createPortal( // on the page, not in the row, so no row or list can cover or clip it
         <div className="scrim sheet-scrim" onMouseDown={(e) => e.target === e.currentTarget && close()}>
           <div className="dialog sheet wide" role="dialog" aria-modal="true" aria-label={`Edit ${s.trigger}`} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
             <h2>Edit snippet</h2>
@@ -106,7 +108,8 @@ function Row({ s, clash, onChange, deleting }: { s: Snippet; clash: string | nul
               <div className="switch-row"><span>Use this snippet when I dictate</span><Switch on={enabled} set={setEnabled} label="Use this snippet" /></div>
             </>} />
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </li>
   );
