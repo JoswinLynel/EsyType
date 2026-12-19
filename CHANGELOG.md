@@ -2,6 +2,16 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.14.3 (2026-12-19)
+
+The start sound plays as soon as the shortcut is pressed (reported by the owner on 0.14.2, 19 Dec 2026; released on the owner's instruction).
+
+- **Download:** `download/EsyType_0.14.3_x64-setup.exe`, SHA-256 `46b36a94a6ebdc1b974c78bb1fe7a3678fc025be2efb619ad889b237e616c9b9`. `download/latest.json` says 0.14.3, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.14.3](https://github.com/JoswinLynel/EsyType/releases/tag/v0.14.3), with a copy of the Mac app (`EsyType-0.7.4.dmg`, unchanged). The release program needs no Visual C++ runtime DLL.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
+
+- **Fixed: the start sound came after the recording had begun.** Each tone opened the speaker afresh, which took about 0.7 s on the owner's laptop (Speakers, Senary Audio) before its first sound left EsyType, while the microphone was recording after 0.1 s. The speaker is now opened once, when EsyType starts (or when a sound is switched on), and kept ready but paused; a tone only un-pauses it. Measured on the test build over five presses: the tone's first sound left 8 to 37 ms after the shortcut, before the microphone's first samples (about 110 ms). A paused stream holds no audio running, so it does not keep Windows awake. If the default speaker changes (headphones plugged in, a device removed), the next tone opens the new one.
+- **Tests:** unit 94/94 (5 skipped by design); start-delay test on Ctrl+F9 with the real microphone and speakers, five presses. Not tested: Bluetooth headphones (which can take a moment to wake by themselves), and the stop sound separately (it uses the same path).
+
 ## 0.14.2 (2026-12-19)
 
 Fixes from the owner's reports of 19 Dec 2026 (released on the owner's instruction).

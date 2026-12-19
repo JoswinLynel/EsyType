@@ -2356,6 +2356,9 @@ fn get_status(app: AppHandle) -> serde_json::Value {
 
 #[tauri::command]
 fn save_settings(app: AppHandle, new: Settings) -> Result<(), String> {
+    if new.sound_start || new.sound_stop {
+        sound::warm(); // switched on: ready for the next dictation
+    }
     let s = app.state::<Shared>();
     if models::find(&new.model).is_none() {
         return Err("Unknown model.".into());
@@ -3374,10 +3377,10 @@ fn no_power_throttling() {
         ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
         StateMask: 0, // controlled and off
     };
-    let ok = unsafe {
+    let _ok = unsafe {
         SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &off as *const _ as *const core::ffi::c_void, std::mem::size_of_val(&off) as u32)
     };
-    trace!("power throttling off: {}", ok.is_ok());
+    trace!("power throttling off: {}", _ok.is_ok());
 }
 
 fn main() {
@@ -3389,6 +3392,9 @@ fn main() {
         default_hook(info);
     }));
     let (mut settings, settings_problem) = settings::load();
+    if settings.sound_start || settings.sound_stop {
+        sound::warm();
+    }
     models::set_dir(settings.models_dir.as_ref().map(Into::into));
     // Decided in memory only (the file is written at the next save, as before): starting never rewrites settings.json.
     // A settings file that exists but cannot be read also means someone has used EsyType: they get the recovery banner,
