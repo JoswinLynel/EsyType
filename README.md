@@ -46,7 +46,8 @@ Prefer not to hold a key? Press **`Ctrl+Shift+Space`** to dictate hands-free, th
 ## The recording pill
 
 <p align="center">
-  <img src="docs/images/pill-0.14.2.gif" alt="The recording pill in use: it appears, shows the voice level and the time while recording, then Transcribing, Typing, and Typed into Notepad with Undo" width="520">
+  <img src="docs/images/pill-recording-0.14.2.png" alt="The pill while recording hands-free: voice level, Hands-free, the time, Stop and Cancel" width="520"><br>
+  <img src="docs/images/pill-typed-0.14.2.png" alt="The pill after typing into Notepad, with Undo" width="520">
 </p>
 
 A small capsule at the bottom of the screen is all you see while you dictate. It never takes the keyboard from the window you are typing in.
