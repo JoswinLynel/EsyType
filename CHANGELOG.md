@@ -2,6 +2,20 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.14.2 (2026-12-19)
+
+Fixes from the owner's reports of 19 Dec 2026 (released on the owner's instruction).
+
+- **Download:** `download/EsyType_0.14.2_x64-setup.exe`, SHA-256 `59c4e993c5f99016862551a4aacf9784a17513efde029fe72e507353a2e3c173`. `download/latest.json` says 0.14.2, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.14.2](https://github.com/JoswinLynel/EsyType/releases/tag/v0.14.2), which also carries a copy of the Mac app (`EsyType-0.7.4.dmg` from [niksom406/EsyType](https://github.com/niksom406/EsyType), SHA-256 `d1c58850d2258688bdcb26968fdc4b1d5f189376d13ec5be272a59b864b8f41d`). The release program needs no Visual C++ runtime DLL.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
+
+- **Fixed: recording started seconds after the shortcut.** Windows 11 power throttling slows a background program that has been idle a while, and EsyType is always in the background: the pill appeared but the microphone took 2.5 to 3.4 s to open (measured on the test build: 0.18 s on the first press, over 2.5 s by the third). EsyType now opts out of power throttling at start (`no_power_throttling` in main.rs). After: five presses in a row each recorded within 0.11 s. Recognition and audio capture are unchanged; transcription is no longer slowed down by Windows either.
+- **Fixed: History's Edit window** was drawn among the rows (they showed through it) and its Cancel and Save could not be clicked: a row's entrance animation trapped the window inside the row. The Edit windows of History, Dictionary and Snippets now open on the page itself. In Snippets, the "Preview:" line now appears only for text with {date}, {time} or {day}; before, it flashed in while typing and moved the Save button.
+- **Changed: speech model cards** are tidier: short values (245 MB, 1.2 s, 99 languages), the speed explained once under the cards, rows lined up across the three cards, the fit line at the bottom ("Slow on many PCs"), and in Settings "Recommended" stays beside the name. Setup's model step fits the window without scrolling at the normal window size.
+- **Fixed: Settings > Recording > Limits:** the 5/10/20/30 min buttons no longer wrap onto two lines.
+- **README:** Quick start, the recording pill and what each state means, keyboard shortcuts, and the Mac app (download and repository).
+- **Tests:** unit 94/94 (5 skipped by design). New real-click test `bench/e2e/clicks-e2e.mjs` (mouse clicks hit-tested by the page, as a person's are): 46/46 on every page and Settings section, including History Copy, Edit, Cancel, Save and Delete; it reproduced the Edit fault on 0.14.1. Start delay measured with the real microphone on Ctrl+F9 (never the installed EsyType's shortcut). Not tested with the owner's own voice or a Bluetooth headset (which can add its own delay).
+
 ## 0.14.1 (2026-12-13)
 
 Fixes hands-free (Ctrl+Shift+Space) stopping itself with "No speech heard" (reported by the owner, 13 Dec 2026; released on the owner's instruction).

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { suggestCorrection } from "./dictionary";
@@ -35,7 +36,8 @@ function EditSheet({ e, text, close, saved }: { e: Entry; text: string; close: (
   const [value, setValue] = useState(text);
   const save = async () => { try { await invoke("history_edit", { id: e.id, text: value }); toast("Saved."); saved(value); } catch (err) { toastError(err); } };
   const undoEdits = async () => { try { await invoke("history_edit", { id: e.id, text: "" }); saved(e.final_text); } catch (err) { toastError(err); } };
-  return (
+  // On the page, not in the row: a row's animation would trap the sheet under the rows that follow it.
+  return createPortal(
     <div className="scrim sheet-scrim" onMouseDown={(ev) => ev.target === ev.currentTarget && close()}>
       <div className="dialog sheet" role="dialog" aria-modal="true" aria-label="Edit this dictation"
         onKeyDown={(ev) => {
@@ -56,7 +58,8 @@ function EditSheet({ e, text, close, saved }: { e: Entry; text: string; close: (
           <button className="btn primary" onClick={save}>Save</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -74,6 +74,7 @@ pub fn start(
     let l = lost.clone();
     let handle = std::thread::spawn(move || {
         let lost = l;
+        trace!("mic: opening");
         let host = cpal::default_host();
         let chosen = mic.as_ref().and_then(|name| host.input_devices().ok().and_then(|mut ds| ds.find(|d| &device_name(d) == name)));
         let fell_back = mic.is_some() && chosen.is_none();
@@ -82,6 +83,7 @@ pub fn start(
             let _ = ready_tx.send(Err("No microphone found. Connect one, or check Windows sound settings.".into()));
             return Ok(Vec::new());
         };
+        trace!("mic: device found");
         let config = match device.default_input_config() {
             Ok(c) => c,
             Err(e) => {
@@ -100,6 +102,7 @@ pub fn start(
             cpal::SampleFormat::U16 => build::<u16>(&device, &config.into(), channels, buf.clone(), level.clone(), lost.clone()),
             f => Err(format!("Unsupported microphone sample format: {f}")),
         };
+        trace!("mic: stream built");
         let stream = match stream.and_then(|s| s.play().map(|_| s).map_err(|e| e.to_string())) {
             Ok(s) => s,
             Err(e) => {
@@ -107,12 +110,14 @@ pub fn start(
                 return Ok(Vec::new());
             }
         };
+        trace!("mic: playing");
         let _ = ready_tx.send(Ok(fell_back));
         let (mut on_live, mut on_lost) = (Some(on_live), Some(on_lost));
         loop {
             match stop_rx.recv_timeout(Duration::from_millis(40)) {
                 Err(RecvTimeoutError::Timeout) => {
                     if on_live.is_some() && !buf.lock().unwrap().is_empty() {
+                        trace!("mic: first samples");
                         (on_live.take().unwrap())();
                     }
                     on_level(f32::from_bits(level.load(Ordering::Relaxed)));

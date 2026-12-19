@@ -3364,7 +3364,24 @@ fn pill_stop(app: AppHandle) {
     stop(&app);
 }
 
+/// Windows 11 slows down a background program that has been idle a while (power throttling), and EsyType is always in
+/// the background: a shortcut then took seconds to open the microphone. Opting out keeps the start instant; EsyType
+/// mostly sleeps between dictations, so this costs next to no battery.
+fn no_power_throttling() {
+    use windows::Win32::System::Threading::*;
+    let off = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+        StateMask: 0, // controlled and off
+    };
+    let ok = unsafe {
+        SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &off as *const _ as *const core::ffi::c_void, std::mem::size_of_val(&off) as u32)
+    };
+    trace!("power throttling off: {}", ok.is_ok());
+}
+
 fn main() {
+    no_power_throttling();
     // A crash leaves a line in the problem log (the default message still goes to the console).
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

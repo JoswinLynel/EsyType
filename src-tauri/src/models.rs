@@ -28,7 +28,7 @@ pub const MODELS: [Model; 3] = [
         sha256: "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f", languages: "English",
         peak_ram_mb: 345, ref_seconds_10s: 2.6, ref_wer_pct: 3.4 },
     Model { id: "small", name: "Small", tagline: "Computers with more resources", file: "ggml-small-q5_1.bin", bytes: 190_085_487,
-        sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", languages: "English and 98 others",
+        sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", languages: "99 languages",
         peak_ram_mb: 601, ref_seconds_10s: 8.5, ref_wer_pct: 2.9 },
 ];
 /// Provisional default (owner, 17 Nov 2026).
