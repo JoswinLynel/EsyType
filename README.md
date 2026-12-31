@@ -6,23 +6,23 @@
 Hold a shortcut, speak, release. Your words are turned into text on your own PC and typed wherever your cursor is.<br>
 No account, no cloud, no subscription, no usage limit.</p>
 
-<p align="center"><a href="https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.14.3_x64-setup.exe"><b>⬇ Download EsyType 0.14.3 for Windows</b></a> (6.1 MB, 64-bit Windows 10 or 11)<br>
-On a Mac? <a href="https://github.com/JoswinLynel/EsyType/releases/download/v0.14.3/EsyType-0.7.4.dmg"><b>⬇ Download EsyType 0.7.4 for Mac</b></a> (10 MB, macOS 14 or later) · <a href="https://github.com/niksom406/EsyType">Mac repository</a></p>
+<p align="center"><a href="https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.15.0_x64-setup.exe"><b>⬇ Download EsyType 0.15.0 for Windows</b></a> (8.1 MB, 64-bit Windows 10 or 11)<br>
+On a Mac? <a href="https://github.com/JoswinLynel/EsyType/releases/download/v0.15.0/EsyType-0.7.4.dmg"><b>⬇ Download EsyType 0.7.4 for Mac</b></a> (10 MB, macOS 14 or later) · <a href="https://github.com/niksom406/EsyType">Mac repository</a></p>
 
 ![EsyType: hold the shortcut, speak, release](docs/images/dictation-0.13.2.png)
 
 ## Install
 
-1. Download [`EsyType_0.14.3_x64-setup.exe`](https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.14.3_x64-setup.exe). The link downloads it straight away.
+1. Download [`EsyType_0.15.0_x64-setup.exe`](https://github.com/JoswinLynel/EsyType/raw/main/download/EsyType_0.15.0_x64-setup.exe). The link downloads it straight away.
 2. Run it. The installer is not code-signed yet, so Windows SmartScreen may say "Windows protected your PC": choose **More info**, then **Run anyway**.
 3. EsyType installs for your Windows account only. No administrator rights are needed.
 4. On first start, EsyType asks you to pick a speech model and downloads it once. After that it works fully offline.
 
-SHA-256 of the installer: `46b36a94a6ebdc1b974c78bb1fe7a3678fc025be2efb619ad889b237e616c9b9`
+SHA-256 of the installer: `938941b7b99a1c977c27677891fa532a8f1e118b38fdfc5aed5e5b583702189f`
 
 ### On a Mac
 
-EsyType for Mac is its own app, built in its own repository: **[github.com/niksom406/EsyType](https://github.com/niksom406/EsyType)** (MIT licence). Its newest version is always on [its Releases page](https://github.com/niksom406/EsyType/releases/latest); a copy of 0.7.4 is attached to this repository's [v0.14.3 release](https://github.com/JoswinLynel/EsyType/releases/tag/v0.14.3).
+EsyType for Mac is its own app, built in its own repository: **[github.com/niksom406/EsyType](https://github.com/niksom406/EsyType)** (MIT licence). Its newest version is always on [its Releases page](https://github.com/niksom406/EsyType/releases/latest); a copy of 0.7.4 is attached to this repository's [v0.15.0 release](https://github.com/JoswinLynel/EsyType/releases/tag/v0.15.0).
 
 1. Download `EsyType-0.7.4.dmg` (SHA-256 `d1c58850d2258688bdcb26968fdc4b1d5f189376d13ec5be272a59b864b8f41d`), open it and drag **EsyType** into **Applications**.
 2. It is not notarised by Apple yet, so the first time macOS refuses to open it: open **System Settings ▸ Privacy & Security**, click **Open Anyway** next to EsyType and confirm. Once per version.
@@ -38,7 +38,7 @@ To remove it: Windows Settings → Apps → EsyType → Uninstall. Tick "Also de
 
 1. **Click into any text field**: an email, a chat, Word, a browser, a code editor.
 2. **Hold `Ctrl+Space` and speak.** The recording pill appears at the bottom of the screen at once and shows your voice level.
-3. **Let go.** Your speech is transcribed **on your PC** by [whisper.cpp](https://github.com/ggerganov/whisper.cpp) (a voice-activity detector, Silero VAD, skips silence). EsyType tidies the text, applies your Dictionary, Snippets and the style for that app, and types it **into the window you started in**.
+3. **Let go.** Your speech is transcribed **on your PC** by [whisper.cpp](https://github.com/ggerganov/whisper.cpp), or by [TinyASR](https://github.com/dkaraush/tinyasr) with the Fast model (a voice-activity detector, Silero VAD, skips silence). EsyType tidies the text, applies your Dictionary, Snippets and the style for that app, and types it **into the window you started in**.
 4. **Check it.** The pill says where the text went, with **Undo** for 60 seconds. If that window has gone, the text is copied instead and the pill tells you.
 
 Prefer not to hold a key? Press **`Ctrl+Shift+Space`** to dictate hands-free, then press it again (or the pill's stop button) to finish. **`Esc`** always cancels.
@@ -98,7 +98,7 @@ EsyType lives in the system tray and can start with Windows. English by default;
 | **New look** (new in 0.5.0) | A sidebar, an Insights page (words per day, streaks, time saved), redesigned History, Dictionary, Snippets, Style and Scratchpad pages, Settings as a panel, a frosted recording pill and a ten-step first-run setup. |
 | **One-key push to talk** (new in 0.5.0) | Hold Right Ctrl, Right Alt or Right Shift to dictate; tap twice for hands-free. Settings > Shortcuts. Optional start and stop sounds, and a maximum recording length. |
 | **EsyMeet: meetings** (new in 0.6.0) | Transcribes a meeting on your PC: your microphone as You and what your PC plays as Others, saved line by line. When Teams, Zoom, Meet in a browser or another meeting app starts using the microphone, EsyType offers to start (Settings > Meetings); it never records by itself. Dictation always goes first. Echo from your speakers is skipped, and meeting audio is deleted once it is transcribed; a piece that could not be transcribed keeps its audio until a retry succeeds or the meeting is deleted (0.14). Meeting history (0.7.0): search, copy, Copy for AI, export as TXT, Markdown or JSON, delete, and how long meetings are kept. When the call ends or nobody speaks for a while, it asks "Meeting finished?" and stops by itself if nobody answers (0.8.0). |
-| **Speech models** | Tiny (low-resource PCs), Base (balanced, the default) or Small (most accurate). EsyType says which ones fit your PC. Runs on an ordinary CPU; no graphics card needed. |
+| **Speech models** | Tiny (low-resource PCs), Base (balanced, the default), Small (most accurate, about 30 languages) or Fast (new in 0.15.0: English, a 33 MB download, types 10 s of speech in about 0.3 s). EsyType says which ones fit your PC. Runs on an ordinary CPU; no graphics card needed. |
 
 <table>
 <tr><td><img src="docs/images/insights-0.13.2.png" alt="Insights page"></td><td><img src="docs/images/history-0.13.2.png" alt="History page"></td></tr>
@@ -115,7 +115,7 @@ EsyType lives in the system tray and can start with Windows. English by default;
 
 - Audio and text **never leave your PC**, meetings included: a meeting's audio is deleted as soon as it is transcribed, and a dictation's recording is held in a file on your PC only until its text is typed and saved to History, so a crash cannot lose it (kept longer only if that failed, for Try again). No account, no telemetry, no cloud transcription.
 - The internet is used for three things only:
-  - the one-time download of the speech model you pick, from the whisper.cpp project's files on Hugging Face (a pinned version);
+  - the one-time download of the speech model you pick, from the whisper.cpp project's files on Hugging Face, or Telegram's TinyASR files for the Fast model (pinned versions);
   - from 0.9.0, a daily check for a newer EsyType, which reads [`download/latest.json`](download/latest.json) from this repository. Nothing about you is sent, and nothing is installed by itself. Turn it off in Settings > About;
   - a message you write to EsyAI in Help & contact, sent only when you press Send (through the EsyAI website, to info@esyai.co.uk). When you report a problem you can include a problem report: version, Windows, processor, memory, speech model, main settings and EsyType's recent error messages, never your dictations or meetings. You see it before it is sent.
 - Your data lives in `%LOCALAPPDATA%\EsyAI\EsyType`: settings, History, Dictionary, Snippets and notes. You can export it, back it up or delete it at any time.
@@ -131,11 +131,22 @@ Measured on 220 test recordings with five voices, including two Indian English v
 | Word errors on LibriSpeech (standard test audio) | 3.5% | 3.5% |
 | Dictation time | unchanged | unchanged |
 
-Full records: [docs/testing/2026-11-22-product-names.md](docs/testing/2026-11-22-product-names.md). Every release passes an automated end-to-end suite that dictates into real Word and Chrome windows. Results are in `docs/testing/`.
+Full records: [docs/testing/2026-11-22-product-names.md](docs/testing/2026-11-22-product-names.md).
+
+The Fast model (0.15.0) on the same 220 recordings, beside the Whisper models (laptop CPU, 4 threads):
+
+| | Tiny | Base | Fast |
+|---|---|---|---|
+| Word errors in ordinary sentences | 2.1% | 0.8% | 1.6% |
+| Word errors in product names | 15.3% | 12.1% | 9.9% |
+| Word errors on LibriSpeech | 6.0% | 3.8% | 3.8% |
+| Memory while transcribing | 240 MB | 310 MB | 131 MB |
+
+Fast writes American spellings ("gray") and understands English only. Records: [docs/testing/2026-12-31-fast-model.md](docs/testing/2026-12-31-fast-model.md). Every release passes an automated end-to-end suite that dictates into real Word and Chrome windows. Results are in `docs/testing/`.
 
 ## Project status
 
-Version **0.14.3**: the start sound plays the moment you press the shortcut, before recording begins; 0.14.2 made recording start at once (Windows no longer slows the idle app down), fixed History's Edit window and tidied the speech model cards; 0.14.1 fixed hands-free stopping itself; 0.14.0 brought reliability (a dictation or meeting piece that fails or is cut off by a crash keeps its recording for Try again, and nothing is typed, saved or counted twice), on the 0.11.0 design ([before and after](docs/design/unslop-2026-12-09)) with a sidebar you can hide, a blue and amber glow behind the window and program logos on Dictation, History and Style. Dictation, EsyMeet meeting transcription with meeting search, update notification, Help & contact, the new design with Insights, one-key push to talk, light and dark themes, Clean mode, Dictionary, built-in product names, Snippets, Styles, Undo, History, Scratchpad, backup and the Windows installer are done and pass automated tests. Next: recognition accuracy on real voices, then optional AI enhancement (see [ROADMAP.md](ROADMAP.md)). Exactly what exists: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+Version **0.15.0**: a fourth speech model, Fast (TinyASR), English only, about eight times quicker than Base with fewer mistakes on product names; 0.14.3 made the start sound play the moment you press the shortcut; 0.14.2 made recording start at once (Windows no longer slows the idle app down), fixed History's Edit window and tidied the speech model cards; 0.14.1 fixed hands-free stopping itself; 0.14.0 brought reliability (a dictation or meeting piece that fails or is cut off by a crash keeps its recording for Try again, and nothing is typed, saved or counted twice), on the 0.11.0 design ([before and after](docs/design/unslop-2026-12-09)) with a sidebar you can hide, a blue and amber glow behind the window and program logos on Dictation, History and Style. Dictation, EsyMeet meeting transcription with meeting search, update notification, Help & contact, the new design with Insights, one-key push to talk, light and dark themes, Clean mode, Dictionary, built-in product names, Snippets, Styles, Undo, History, Scratchpad, backup and the Windows installer are done and pass automated tests. Next: recognition accuracy on real voices, then optional AI enhancement (see [ROADMAP.md](ROADMAP.md)). Exactly what exists: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## Documents
 
@@ -154,7 +165,7 @@ Version **0.14.3**: the start sound plays the moment you press the shortcut, bef
 
 ## Built with
 
-Tauri 2 · Rust · React and TypeScript · whisper.cpp · Silero VAD · SQLite (the optional llama.cpp helper is deferred with AI enhancement)
+Tauri 2 · Rust · React and TypeScript · whisper.cpp · TinyASR (Apache-2.0, in `src-tauri/vendor/tinyasr`) · Silero VAD · SQLite (the optional llama.cpp helper is deferred with AI enhancement)
 
 ## Build and run
 

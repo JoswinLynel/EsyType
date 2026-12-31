@@ -1,5 +1,8 @@
 //! Speech recognition on a dedicated worker thread, so the UI never waits on whisper.cpp.
 //!
+//! Two engines: whisper.cpp for Tiny, Base and Small, and TinyASR for Fast (its model file ends in .tzf.gz). Only one
+//! model is loaded at a time; everything else (the queue, the speech check, the timeout) is shared.
+//!
 //! EsyMeet (plan 9.1): meeting pieces wait in their own queue behind dictation. The worker always takes a waiting
 //! dictation first, and a meeting piece being transcribed when a dictation arrives is stopped (whisper.cpp's abort
 //! hook) and done again afterwards, so a meeting never makes a dictation wait for more than a moment.
@@ -25,6 +28,13 @@ const MEETING_THREADS: i32 = 2;
 /// Room after the speech in a shortened encoder window (study 8.0: 256 frames removed the repeated sentences).
 const MEETING_MARGIN: i32 = 256;
 
+/// The model in memory.
+enum Loaded {
+    #[allow(dead_code)] // the context is never read but must outlive its state
+    Whisper(WhisperContext, WhisperState, i32),
+    Fast(tinyasr::Models),
+}
+
 #[derive(Clone)]
 pub struct Engine {
     tx: mpsc::Sender<Job>,
@@ -35,7 +45,8 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// `vad_model`: the bundled Silero model. Without it, recordings are passed to Whisper untrimmed.
+    /// `vad_model`: the bundled Silero model. Without it, recordings are passed to Whisper untrimmed. TinyASR's own copy
+    /// (silero_vad.onnx) is installed beside it.
     pub fn spawn(vad_model: Option<PathBuf>) -> Engine {
         let (tx, rx) = mpsc::channel::<Job>();
         let (waiting, queued) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
@@ -44,7 +55,8 @@ impl Engine {
             .name("speech".into())
             .spawn(move || {
                 lower_priority();
-                let mut loaded: Option<(WhisperContext, WhisperState, i32)> = None;
+                let fast_vad = vad_model.as_ref().map(|p| p.with_file_name("silero_vad.onnx"));
+                let mut loaded: Option<Loaded> = None;
                 let mut vad = vad_model.filter(|_| cpu_supported()).and_then(|p| {
                     let mut c = WhisperVadContextParams::new();
                     c.set_n_threads(1);
@@ -75,35 +87,42 @@ impl Engine {
                     match job {
                         Job::Load { path, threads, done } => {
                             loaded = None; // free the old model before loading the new one
-                            let r = load(&path).map(|(ctx, mut state)| {
-                                let _ = run(&mut state, &vec![0.0; 16000], threads, "", "en", false); // warm-up pass
-                                loaded = Some((ctx, state, threads));
-                            });
+                            let r = if is_fast(&path) {
+                                load_fast(&path, fast_vad.as_ref(), threads).map(|m| {
+                                    let _ = run_fast(&m, &vec![0.0; 16000], "", "en"); // warm-up pass
+                                    loaded = Some(Loaded::Fast(m));
+                                })
+                            } else {
+                                load(&path).map(|(ctx, mut state)| {
+                                    let _ = run(&mut state, &vec![0.0; 16000], threads, "", "en", false); // warm-up pass
+                                    loaded = Some(Loaded::Whisper(ctx, state, threads));
+                                })
+                            };
                             let _ = done.send(r);
                         }
-                        Job::Threads(t) => {
-                            if let Some(l) = loaded.as_mut() {
-                                l.2 = t;
-                            }
-                        }
+                        Job::Threads(t) => match loaded.as_mut() {
+                            Some(Loaded::Whisper(_, _, threads)) => *threads = t,
+                            Some(Loaded::Fast(m)) => m.set_threads(t.max(1) as usize),
+                            None => {}
+                        },
                         Job::Transcribe { pcm, prompt, lang, translate, done } => {
                             w.store(false, Ordering::SeqCst);
-                            let r = match loaded.as_mut() {
-                                Some((_, state, threads)) => match speech_only(vad.as_mut(), &pcm) {
-                                    Some(speech) => run(state, speech, *threads, &prompt, &lang, translate).map(|(t, l)| (clean(&t), l)),
-                                    None => Ok((String::new(), lang.clone())), // no speech: nothing to transcribe or type
-                                },
-                                None => Err("No speech model is loaded yet.".into()),
+                            let r = match (loaded.as_mut(), speech_only(vad.as_mut(), &pcm)) {
+                                (None, _) => Err("No speech model is loaded yet.".into()),
+                                (Some(_), None) => Ok((String::new(), lang.clone())), // no speech: nothing to transcribe or type
+                                (Some(Loaded::Whisper(_, state, threads)), Some(speech)) => run(state, speech, *threads, &prompt, &lang, translate).map(|(t, l)| (clean(&t), l)),
+                                (Some(Loaded::Fast(m)), Some(speech)) => run_fast(m, speech, &prompt, &lang).map(|(t, l)| (clean(&t), l)),
                             };
                             let _ = done.send(r);
                         }
                         Job::Meeting { pcm, lang, done } => {
-                            let r = match loaded.as_mut() {
-                                Some((_, state, _)) => match speech_only(vad.as_mut(), &pcm) {
-                                    Some(speech) => run_meeting(state, speech, &lang, &w),
-                                    None => Ok(Some(String::new())),
-                                },
-                                None => Err("No speech model is loaded yet.".into()),
+                            let r = match (loaded.as_mut(), speech_only(vad.as_mut(), &pcm)) {
+                                (None, _) => Err("No speech model is loaded yet.".into()),
+                                (Some(_), None) => Ok(Some(String::new())),
+                                (Some(Loaded::Whisper(_, state, _)), Some(speech)) => run_meeting(state, speech, &lang, &w),
+                                // shortcut: Fast is not stopped for a waiting dictation (a 10 s piece takes about 0.5 s), add an
+                                // abort if meetings on slow PCs make dictations wait
+                                (Some(Loaded::Fast(m)), Some(speech)) => run_fast(m, speech, "", &lang).map(|(t, _)| Some(t)),
                             };
                             match r {
                                 Ok(None) => meetings.push_front(Job::Meeting { pcm, lang, done }), // stopped for a dictation: again later
@@ -214,6 +233,51 @@ fn load(path: &PathBuf) -> Result<(WhisperContext, WhisperState), String> {
     Ok((ctx, state))
 }
 
+fn is_fast(path: &std::path::Path) -> bool {
+    path.to_string_lossy().ends_with(".tzf.gz")
+}
+
+/// Loads TinyASR: the model file unpacked in memory (it is kept packed on disk, as downloaded and checked) and its
+/// Silero voice model from the installation folder.
+fn load_fast(path: &PathBuf, vad: Option<&PathBuf>, threads: i32) -> Result<tinyasr::Models, String> {
+    use std::io::Read;
+    let vad = std::fs::read(vad.ok_or("The Fast model's voice file is missing. Reinstall EsyType.")?)
+        .map_err(|_| "The Fast model's voice file is missing. Reinstall EsyType.".to_string())?;
+    let mut asr = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(path).map_err(|e| format!("The speech model could not be opened: {e}"))?)
+        .read_to_end(&mut asr)
+        .map_err(|e| format!("The speech model could not be unpacked: {e}"))?;
+    let mut m = tinyasr::Models::load(tinyasr::Files { asr: &asr, vad: &vad }).map_err(|e| format!("The speech model could not be loaded: {e}"))?;
+    m.set_threads(threads.max(1) as usize);
+    Ok(m)
+}
+
+/// TinyASR on a finished recording: the full-context pass with its default beam. `prompt`, the Dictionary hint, becomes
+/// its word biasing (it picks the rare words itself). It writes English here ("auto" and other languages included):
+/// Fast is offered as an English model.
+fn run_fast(m: &tinyasr::Models, pcm: &[f32], prompt: &str, lang: &str) -> Result<(String, String), String> {
+    let _ = lang; // shortcut: always English; offer Russian and Ukrainian (same model) if the owner wants them
+    let mut t = tinyasr::Transcription::new(m, "en", tinyasr::DEFAULT_BEAM).map_err(|e| format!("Transcription failed: {e}"))?;
+    if !prompt.is_empty() {
+        t.set_context(&[(prompt, 1.0)], 0.0);
+    }
+    t.push(pcm);
+    t.finish();
+    Ok((join_words(t.by_ref().flatten()), "en".into()))
+}
+
+/// TinyASR's words as text: a space between words except before one marked `join`.
+fn join_words(words: impl Iterator<Item = tinyasr::Word>) -> String {
+    let mut text = String::new();
+    for w in words {
+        if !w.join && !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(&w.text);
+    }
+    text.trim().to_string()
+}
+
 fn run(state: &mut WhisperState, pcm: &[f32], threads: i32, prompt: &str, lang: &str, translate: bool) -> Result<(String, String), String> {
     let mut p = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
     p.set_n_threads(threads);
@@ -285,6 +349,15 @@ mod tests {
     fn timeout_grows_with_the_recording() {
         assert_eq!(super::timeout(0).as_secs(), 120);
         assert_eq!(super::timeout(16000 * 600).as_secs(), 120 + 3600, "10 minutes: 62 minutes");
+    }
+
+    #[test]
+    fn fast_model_words_and_file() {
+        let w = |t: &str, join| tinyasr::Word { text: t.into(), start: 0.0, end: 0.0, join };
+        assert_eq!(super::join_words([w("Hello,", false), w("world", false), w(".", true)].into_iter()), "Hello, world.");
+        assert_eq!(super::join_words(std::iter::empty()), "");
+        assert!(super::is_fast(std::path::Path::new(r"D:\m\en-ru-uk.tzf.gz")));
+        assert!(!super::is_fast(std::path::Path::new(r"D:\m\ggml-base.en-q5_1.bin")));
     }
 
     #[test]

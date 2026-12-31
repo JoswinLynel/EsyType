@@ -6,7 +6,9 @@ param(
   [string]$Exe = "D:\AI Projects\Tools\e2e\bin\esytype-e2e.exe",
   [string]$Work = "D:\AI Projects\Tools\e2e",
   [switch]$Long,   # long sentences with only comma pauses, so most pieces are cut mid-talk (the 15 s cut, 7 Dec)
-  [string]$Tag = ''   # names the results file, to compare two builds
+  [string]$Tag = '',   # names the results file, to compare two builds
+  [string]$Model = 'base',   # e.g. 'fast' with -ModelsDir holding en-ru-uk.tzf.gz
+  [string]$ModelsDir = ''
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech, UIAutomationClient, UIAutomationTypes
@@ -44,7 +46,8 @@ $reference = $script -join ' '
 $lad = Join-Path $Work 'localappdata-transcript'; $data = Join-Path $lad 'EsyAI\EsyType'
 if (Test-Path $lad) { Remove-Item $lad -Recurse -Force }
 New-Item -ItemType Directory -Force $data | Out-Null
-[ordered]@{ model = 'base'; models_dir = (Join-Path $Work 'restart-models'); start_with_windows = $false; meet_detect = $false } | ConvertTo-Json | Set-Content (Join-Path $data 'settings.json') -Encoding ascii
+if (-not $ModelsDir) { $ModelsDir = Join-Path $Work 'restart-models' }
+[ordered]@{ model = $Model; models_dir = $ModelsDir; start_with_windows = $false; meet_detect = $false } | ConvertTo-Json | Set-Content (Join-Path $data 'settings.json') -Encoding ascii
 
 # the talk, 16 kHz mono f32
 $wav = Join-Path $Work 'transcript-talk.wav'; $talk = Join-Path $Work 'transcript-talk.f32'
