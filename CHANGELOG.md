@@ -2,6 +2,17 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.15.0 (2026-12-31)
+
+A fourth speech model, **Fast** (Telegram's TinyASR), built on the owner's instruction after an accuracy test ("Yes, build it", 31 Dec 2026; released on the owner's instruction).
+
+- **Download:** `download/EsyType_0.15.0_x64-setup.exe`, SHA-256 `938941b7b99a1c977c27677891fa532a8f1e118b38fdfc5aed5e5b583702189f` (8.1 MB; the Fast model's speech finder, Silero VAD, adds 2.2 MB). `download/latest.json` says 0.15.0, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.15.0](https://github.com/JoswinLynel/EsyType/releases/tag/v0.15.0), with a copy of the Mac app (`EsyType-0.7.4.dmg`, unchanged). The release program needs no Visual C++ runtime DLL.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
+
+- **New: the Fast model.** English only, a 33 MB download (`en-ru-uk.tzf.gz`, pinned to Hugging Face commit `0b8ad96`, checked by SHA-256 like the others). It types 10 s of speech in about 0.3 s on a 4-core laptop (Base: about 2.6 s) and uses about 135 MB of memory (Base: about 345 MB). On the 220 test recordings: 1.6% word errors in ordinary sentences (Base 0.8%, Tiny 2.1%), 9.9% in product names (Base 12.1%), 3.8% on LibriSpeech (Base 3.8%). It writes punctuation and capitals itself, uses the Dictionary hint when that is on, and works for dictation and meetings. It writes American spellings ("gray"). Base stays the recommended model. Code: TinyASR from GitHub commit `c2e03f2` (Apache-2.0), vendored in `src-tauri/vendor/tinyasr` (the crates.io release is GPL-3.0 and is not used); it chooses AVX2 or AVX-512 at runtime.
+- **Changed: model cards.** Setup's model step is wider, so the four cards sit in one row and the page needs no scroll; Settings > Models shows them two by two. Settings > About lists TinyASR and Silero VAD under Acknowledgements.
+- **Tests:** unit 95/95 (5 skipped by design); new `bench/e2e/fast-e2e.ps1` 18/18 (dictation into the test's own window, History, clipboard, silence and noise) and `bench/e2e/fast-switch.mjs` 7/7 (damaged and good downloads, switching models while running); `meet-transcript-e2e.ps1 -Model fast` 5/5 (1.3% word errors); first-run 34/34; clicks 46/46. Records: [docs/testing/2026-12-31-fast-model.md](docs/testing/2026-12-31-fast-model.md). Not tested: other PCs, and stopping a meeting halfway through a Fast piece (it finishes that piece first).
+
 ## 0.14.3 (2026-12-19)
 
 The start sound plays as soon as the shortcut is pressed (reported by the owner on 0.14.2, 19 Dec 2026; released on the owner's instruction).

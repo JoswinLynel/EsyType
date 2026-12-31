@@ -1,4 +1,5 @@
-//! The three speech models, and downloading exactly one of them with resume and SHA-256 verification.
+//! The four speech models (three Whisper, one TinyASR), and downloading exactly one of them with resume and SHA-256
+//! verification.
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -20,7 +21,7 @@ pub struct Model {
     pub ref_wer_pct: f32,
 }
 
-pub const MODELS: [Model; 3] = [
+pub const MODELS: [Model; 4] = [
     Model { id: "tiny", name: "Tiny", tagline: "Low-resource computers", file: "ggml-tiny.en-q5_1.bin", bytes: 32_166_155,
         sha256: "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b", languages: "English",
         peak_ram_mb: 245, ref_seconds_10s: 1.2, ref_wer_pct: 5.6 },
@@ -30,10 +31,16 @@ pub const MODELS: [Model; 3] = [
     Model { id: "small", name: "Small", tagline: "Computers with more resources", file: "ggml-small-q5_1.bin", bytes: 190_085_487,
         sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", languages: "99 languages",
         peak_ram_mb: 601, ref_seconds_10s: 8.5, ref_wer_pct: 2.9 },
+    // TinyASR (Telegram), not Whisper: stt.rs picks the engine by the .tzf.gz file. Its English pack also knows Russian and
+    // Ukrainian, which EsyType does not offer yet. Measured 31 Dec 2026 on the dev PC (on battery) with the accuracy clips.
+    Model { id: "fast", name: "Fast", tagline: "Quick and light", file: "en-ru-uk.tzf.gz", bytes: 33_400_935,
+        sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", languages: "English",
+        peak_ram_mb: 135, ref_seconds_10s: 0.3, ref_wer_pct: 3.8 },
 ];
 /// Provisional default (owner, 17 Nov 2026).
 pub const DEFAULT: &str = "base";
 const PINNED: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1";
+const PINNED_FAST: &str = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models";
 
 pub fn find(id: &str) -> Option<&'static Model> {
     MODELS.iter().find(|m| m.id == id)
@@ -106,14 +113,15 @@ pub fn installed(m: &Model) -> bool {
     std::fs::metadata(path(m)).map(|x| x.len() == m.bytes).unwrap_or(false)
 }
 
-/// Where models are downloaded from, as shown in Settings (the pinned address, not a test server).
-pub fn source() -> &'static str {
-    PINNED
+/// Where models are downloaded from, as shown in Settings (the pinned addresses, not a test server): Whisper, then Fast.
+pub fn source() -> [&'static str; 2] {
+    [PINNED, PINNED_FAST]
 }
 
 fn url(m: &Model) -> String {
     // ESYTYPE_MODEL_BASE_URL exists only so tests can serve models from a local server instead of the internet.
-    let base = std::env::var("ESYTYPE_MODEL_BASE_URL").unwrap_or_else(|_| PINNED.into());
+    let pinned = if m.file.ends_with(".tzf.gz") { PINNED_FAST } else { PINNED };
+    let base = std::env::var("ESYTYPE_MODEL_BASE_URL").unwrap_or_else(|_| pinned.into());
     format!("{}/{}", base.trim_end_matches('/'), m.file)
 }
 
@@ -173,8 +181,9 @@ pub fn download(m: &Model, cancel: &AtomicBool, mut progress: impl FnMut(u64, u6
 mod tests {
     use super::*;
     #[test]
-    fn lineup_is_exactly_tiny_base_small() {
-        assert_eq!(MODELS.iter().map(|m| m.id).collect::<Vec<_>>(), ["tiny", "base", "small"]);
+    fn lineup_is_tiny_base_small_fast() {
+        assert_eq!(MODELS.iter().map(|m| m.id).collect::<Vec<_>>(), ["tiny", "base", "small", "fast"]);
+        assert!(url(find("fast").unwrap()).starts_with(PINNED_FAST) || std::env::var("ESYTYPE_MODEL_BASE_URL").is_ok());
         assert!(find(DEFAULT).is_some());
         assert!(MODELS.iter().all(|m| m.sha256.len() == 64));
     }

@@ -37,7 +37,7 @@ export type Status = {
   models_bytes: number;
   /** When the newest restore safety copy was made (Undo restore), Unix ms. */
   undo_restore: number | null;
-  download_source: string;
+  download_source: string[];
   data_dir: string;
   version: string;
 };
@@ -349,7 +349,7 @@ function DataTools({ status, refresh }: { status: Status; refresh: () => Promise
     done(await invoke<string | null>("delete_all_data", { models: check.value }), "All EsyType data deleted.");
   });
 
-  const src = status.download_source.replace(/^https:\/\//, "").replace(/\/resolve\/(\w{7})\w*$/, " (version $1)");
+  const [whisperSrc, fastSrc] = status.download_source.map((u) => u.replace(/^https:\/\//, "").replace(/\/resolve\/(\w{7})\w*(\/.*)?$/, " (version $1)"));
   return (
     <>
       <h3>Backups</h3>
@@ -371,7 +371,7 @@ function DataTools({ status, refresh }: { status: Status; refresh: () => Promise
       </div>
 
       <h3>Internet use</h3>
-      <p className="small">EsyType connects to the internet only when you download a speech model: one file from {src}, checked by its SHA-256 fingerprint before it is used. Nothing you say or write is sent anywhere. No account, no analytics, no update checks.</p>
+      <p className="small">EsyType connects to the internet only when you download a speech model: one file from {whisperSrc} (Fast: {fastSrc}), checked by its SHA-256 fingerprint before it is used. Nothing you say or write is sent anywhere. No account, no analytics, no update checks.</p>
 
       <h3>Delete all EsyType data</h3>
       <p className="small">History, Dictionary, Snippets, notes and settings, from this PC. The speech models only if you choose.</p>
@@ -938,6 +938,8 @@ export function SettingsPage({ section, status, save, refresh, progress, setProg
             <li>Tauri: MIT or Apache-2.0</li>
             <li>whisper.cpp (through whisper-rs): MIT</li>
             <li>Whisper speech models by OpenAI: MIT</li>
+            <li>TinyASR by Telegram (the Fast model and its code): Apache-2.0</li>
+            <li>Silero VAD (finds speech): MIT</li>
             <li>React: MIT</li>
             <li>Instrument Serif font: SIL Open Font License 1.1</li>
             <li>cpal (audio): Apache-2.0</li>

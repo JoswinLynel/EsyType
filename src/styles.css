@@ -137,6 +137,7 @@ button.card { display: grid; align-content: start; }
 .settings-content .card .name { font-size: 18px; }
 .settings-content .card .badge { font-size: 11px; padding: 2px 8px; }
 .settings-content .card dl { column-gap: 8px; }
+.settings-content .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }   /* four models as two rows of two */
 .card dt { color: var(--et-text-4); }
 .card dd { margin: 0; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 9999px; font-size: 12px; font-weight: 500; background: var(--et-glass-2); }
@@ -643,6 +644,10 @@ textarea.over { border-color: var(--et-red); }
 
 /* First-run setup (Mac design: Onboarding): a 640 px column, small progress capsules, Back left, main action right */
 .setup { padding: 28px max(48px, calc((100% - 640px) / 2)) 0; }
+.setup:has(.cards) { padding-inline: max(48px, calc((100% - 816px) / 2)); }   /* the model step: four cards in one row, so the page needs no scroll */
+.setup .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.setup .card { padding: 16px 12px; }
+.setup .card dl { column-gap: 8px; }
 .steps { gap: 6px; justify-content: center; }
 .steps span { flex: none; width: 22px; height: 4px; background: color-mix(in srgb, var(--et-text-1) 20%, transparent); }
 .steps span.on { background: var(--et-text-1); }
