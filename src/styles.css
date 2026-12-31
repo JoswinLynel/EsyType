@@ -647,7 +647,7 @@ textarea.over { border-color: var(--et-red); }
 .setup:has(.cards) { padding-inline: max(48px, calc((100% - 816px) / 2)); }   /* the model step: four cards in one row, so the page needs no scroll */
 .setup .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .setup .card { padding: 16px 12px; }
-.setup .card dl { column-gap: 8px; }
+.setup .card dl { column-gap: 8px; margin-top: 4px; }
 .steps { gap: 6px; justify-content: center; }
 .steps span { flex: none; width: 22px; height: 4px; background: color-mix(in srgb, var(--et-text-1) 20%, transparent); }
 .steps span.on { background: var(--et-text-1); }
