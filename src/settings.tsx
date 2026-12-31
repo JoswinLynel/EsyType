@@ -8,7 +8,7 @@ import iconUrl from "../src-tauri/icons/128x128.png";
 import { ask, Banner, exported, Icon, Switch, toast, toastError } from "./ui";
 
 export type Model = {
-  id: string; name: string; tagline: string; bytes: number; languages: string;
+  id: string; name: string; tagline: string; engine: string; bytes: number; languages: string;
   peak_ram_mb: number; ref_seconds_10s: number; ref_wer_pct: number;
 };
 export type Settings = { model: string; mic: string | null; threads: number; ptt: string; toggle: string; models_dir: string | null; start_with_windows: boolean;
@@ -90,6 +90,7 @@ function ModelCard({ entry, recommended, selected, onSelect, active }: {
       </div>
       <div className="small">{m.tagline}</div>
       <dl>
+        <dt>Model</dt><dd>{m.engine}</dd>
         <dt>Download</dt><dd>{installed ? "Downloaded" : mb(m.bytes)}</dd>
         <dt>Memory</dt><dd>{m.peak_ram_mb} MB</dd>
         <dt>Speed*</dt><dd>{m.ref_seconds_10s.toFixed(1)} s</dd>

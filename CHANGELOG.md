@@ -2,6 +2,16 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.15.1 (2026-12-31)
+
+The speech model cards name their models (asked for by the owner on 0.15.0, 31 Dec 2026; released on the owner's instruction).
+
+- **Download:** `download/EsyType_0.15.1_x64-setup.exe`, SHA-256 `feb0c43704e35f37e8b0a8d39952974e30d12ef488a8cb90e71ce84cbbb852f4` (8.1 MB). `download/latest.json` says 0.15.1, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.15.1](https://github.com/JoswinLynel/EsyType/releases/tag/v0.15.1), with a copy of the Mac app (`EsyType-0.7.4.dmg`, unchanged). The release program needs no Visual C++ runtime DLL.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
+
+- **Changed: each model card has a Model line** with the model's own name: Whisper Tiny, Whisper Base, Whisper Small or TinyASR (the Fast model). In Setup the space above a card's details is 4 px instead of 12 px, so the model step still fits without scrolling (537 of 551 px at the default window size).
+- **Tests:** unit 95/95 (5 skipped by design); Setup and Settings > Models checked in the test build (nothing wraps or overflows). Not tested: Setup at the smallest window size, where the model step may scroll as before.
+
 ## 0.15.0 (2026-12-31)
 
 A fourth speech model, **Fast** (Telegram's TinyASR), built on the owner's instruction after an accuracy test ("Yes, build it", 31 Dec 2026; released on the owner's instruction).
