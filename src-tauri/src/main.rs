@@ -3327,6 +3327,22 @@ fn cancel_download(app: AppHandle) {
     app.state::<Shared>().cancel_download.store(true, Ordering::SeqCst);
 }
 
+/// Deletes a downloaded model that is not in use (Settings > Models). It can be downloaded again.
+#[tauri::command]
+fn delete_model(app: AppHandle, id: String) -> Result<(), String> {
+    let s = app.state::<Shared>();
+    let m = models::find(&id).ok_or("Unknown model.")?;
+    if s.settings.lock().unwrap().model == id || s.loaded.lock().unwrap().as_deref() == Some(m.id) {
+        return Err(format!("{} is in use. Switch to another model first.", m.name));
+    }
+    if s.downloading.lock().unwrap().as_deref() == Some(m.id) {
+        return Err(format!("{} is downloading.", m.name));
+    }
+    let p = models::path(m);
+    let _ = std::fs::remove_file(p.with_file_name(format!("{}.partial", m.file)));
+    std::fs::remove_file(&p).map_err(|e| format!("Could not delete {}: {e}", m.name))
+}
+
 #[tauri::command]
 fn pill_cancel(app: AppHandle) {
     let s = app.state::<Shared>();
@@ -3549,7 +3565,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, history_list, history_edit, history_delete, history_clear, app_icons, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, update_state, update_check, update_open, problem_report, contact_send, meet_state, meet_list, meet_lines, meet_failed, meet_retry, dictation_kept, dictation_retry, meet_copy, meet_export, meet_delete,
+        .invoke_handler(tauri::generate_handler![get_status, save_settings, set_models_dir, download_model, cancel_download, delete_model, history_list, history_edit, history_delete, history_clear, app_icons, vocabulary_names, transparency_effects, microphone_allowed, open_mic_privacy, usage_summary, insights_data, ui_state, ui_remember, dict_meta, snip_meta, open_website, pill_shape, test_pill, preview_sound, prompt_shape, meet_answer, meet_apps, meet_session_start, meet_pause, meet_resume, meet_stop, glass_opacity, meet_levels, meet_finish, update_state, update_check, update_open, problem_report, contact_send, meet_state, meet_list, meet_lines, meet_failed, meet_retry, dictation_kept, dictation_retry, meet_copy, meet_export, meet_delete,
             dict_list, dict_add, dict_update, dict_delete, dict_clear, dict_import, dict_export, snip_list, snip_add, snip_update, snip_delete, snip_clear, snip_import, snip_export, snip_preview, style_preview, recent_apps, notes_list, note_get, note_create, note_save, note_delete, notes_clear, note_export, flushed, show_in_folder, dismiss_settings_problem, open_folder, check_shortcut, pause_shortcuts, mic_test, hide_window, history_export, settings_export, settings_import_preview, settings_import_apply, backup_now, backup_check, backup_forget, restore_backup, undo_restore, delete_all_data, copy_text, pill_cancel, pill_copy, pill_original, pill_undo, pill_use_original, pill_stop])
         .run(context)
         .expect("EsyType failed to start");

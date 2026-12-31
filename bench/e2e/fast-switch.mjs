@@ -1,6 +1,7 @@
 // The Fast model's download and switching in the e2e build: a damaged download is refused and removed; a good one
 // (from a local server, never the internet) is checked, becomes the active model and loads; then Base and Fast are
-// switched inside the running app. Own data folder; nothing is typed anywhere.
+// switched inside the running app; a model not in use is deleted (the one in use cannot be). Own data folder; nothing is
+// typed anywhere.
 // Run: node bench/e2e/fast-switch.mjs [exe] [en-ru-uk.tzf.gz]
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
@@ -40,7 +41,8 @@ async function withApp(url, steps) {
     const status = async () => (await call("get_status")).ok;
     const until = async (f, secs) => { for (let i = 0; i < secs * 4; i++) { const s = await status(); if (f(s)) return s; await sleep(250); } return status(); };
     await until((s) => s?.loaded === "base", 60);
-    await steps({ call, status, until });
+    const js = async (expr) => (await send("Runtime.evaluate", { expression: `(async () => { ${expr} })()`, awaitPromise: true, returnByValue: true })).result?.value;
+    await steps({ call, status, until, js });
   } finally { ws?.close(); app.kill(); await sleep(1500); rmSync(join(work, "localappdata-fastswitch"), { recursive: true, force: true }); }
 }
 const fastOf = (s) => s.models.find((e) => e.model.id === "fast");
@@ -52,7 +54,7 @@ try {
     check("Damaged download: refused", r.ok === null && !fastOf(s).installed && s.loaded === "base", `installed=${fastOf(s).installed}, loaded=${s.loaded}`);
     check("Damaged download: nothing left in the models folder", !readdirSync(models).some((f) => f.startsWith("en-ru-uk")), readdirSync(models).join(", "));
   });
-  await withApp("http://127.0.0.1:8771", async ({ call, until }) => {
+  await withApp("http://127.0.0.1:8771", async ({ call, until, js }) => {
     const t = Date.now();
     await call("download_model", { id: "fast" });
     let s = await until((s) => s.loaded === "fast", 180);
@@ -63,6 +65,22 @@ try {
       s = await until((x) => x.loaded === m, 60);
       check(`Switch in the running app to ${m}`, s.loaded === m, `loaded=${s.loaded}`);
     }
+    // Delete (owner, 31 Dec 2026): Base is in use now, Fast is not.
+    const refused = await call("delete_model", { id: "base" });
+    check("Delete: the model in use is refused", refused.err && existsSync(join(models, "ggml-base.en-q5_1.bin")), refused.err ?? "deleted");
+    await js(`[...document.querySelectorAll(".side-nav button")].find((b) => b.textContent.trim() === "Settings").click()`); await sleep(700);
+    await js(`[...document.querySelectorAll(".settings-panel nav button")].find((b) => b.textContent.trim() === "Models").click()`); await sleep(700);
+    const order = await js(`return [...document.querySelectorAll(".settings-panel .card .name")].map((e) => e.textContent).join(", ")`);
+    check("Cards in order Fast, Base, Small, Tiny", order === "Fast, Base, Small, Tiny", order);
+    const tags = await js(`return [...document.querySelectorAll(".settings-panel .card")].map((c) => c.querySelector(".name").textContent + ": " + [...c.querySelectorAll(".badge")].map((b) => b.textContent).join(" + ")).join("; ")`);
+    check("Tags: Fast best, the PC's Whisper pick, Active", tags.startsWith("Fast: Best · Recommended;") && /Recommended for this PC/.test(tags) && /Base: Active/.test(tags), tags);
+    const noDeleteActive = await js(`return ![...document.querySelectorAll(".settings-panel button")].some((b) => b.textContent.trim() === "Delete Base")`);
+    await js(`[...document.querySelectorAll(".settings-panel .card")].find((c) => c.querySelector(".name").textContent === "Fast").click()`); await sleep(400);
+    const hasDelete = await js(`const b = [...document.querySelectorAll(".settings-panel button")].find((b) => b.textContent.trim() === "Delete Fast"); b?.click(); return !!b`); await sleep(600);
+    check("Delete: offered for Fast, not for Base in use", noDeleteActive && hasDelete);
+    await js(`[...document.querySelectorAll(".dialog button")].find((b) => b.textContent.trim() === "Delete Fast").click()`);
+    s = await until((x) => !fastOf(x).installed, 10);
+    check("Delete: Fast removed after confirming, Base still active", !existsSync(join(models, "en-ru-uk.tzf.gz")) && s.loaded === "base", readdirSync(models).join(", "));
   });
 } finally {
   servers.forEach((p) => p.kill());

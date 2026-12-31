@@ -1,4 +1,4 @@
-# First-run setup end to end, in the test build with its own empty profile. Models come from a local, throttled
+﻿# First-run setup end to end, in the test build with its own empty profile. Models come from a local, throttled
 # server (model-server.py) serving files already on this PC: nothing is downloaded from the internet.
 # Covers: the wizard opens even when started minimized; every step; Back; the History switch; the recommendation;
 # server not running (error, Retry); a damaged file (rejected, removed); speed and time left; Cancel and resume;
@@ -84,7 +84,10 @@ try {
   Click 'Continue'
   Check 'Theme step: Follow Windows, Dark or Light' ((Has 'Light or dark\?') -and [bool](Find-El $root 'Follow Windows')) ''
   Click 'Continue'
-  Check 'Model step: Base recommended, this PC shown' ((Has 'Base is recommended for this PC') -and (Texts) -match 'AVX2') ''
+  Check 'Model step: Fast best, Base suits this PC, this PC shown' ((Has 'Fast is the best choice\.\s+Of the Whisper models, Base suits this PC') -and (Texts) -match 'AVX2') ''
+  $fastCard = Find-El $root 'Fast*' $CT::Button -Like
+  Check 'Model step: Fast selected first, cards Fast to Tiny' (($fastCard.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On') -and ((@(Find-All $root $CT::Button | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match '^(Fast|Base|Small|Tiny)\b' } | ForEach-Object { ($_ -split '\s')[0] }) -join ',') -eq 'Fast,Base,Small,Tiny')) ''
+  Click 'Base*' -Like   # the download checks below use Base
   Click 'Back'
   Check 'Back returns to the theme step' (Has 'Light or dark\?') ''
   Click 'Continue'; Click 'Download Base'

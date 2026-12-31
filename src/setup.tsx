@@ -135,7 +135,7 @@ function ModelStep({ status, model, setModel }: { status: Status; model: string;
   const ok = <span className="chip green">OK</span>;
   return (
     <>
-      <p className="lead">{rec ? `${rec} is recommended for this PC.` : "None of the models fits this PC's free memory or storage right now; closing other programs or freeing space may help."} You can change the model later in Settings.</p>
+      <p className="lead">Fast is the best choice. {rec && rec !== "Fast" ? `Of the Whisper models, ${rec} suits this PC.` : "None of the Whisper models fits this PC's free memory or storage right now."}</p>
       <dl className="pc">
         <div><dt>Processor</dt><dd>{hw.cpu || "Unknown"}{hw.physical ? ` · ${hw.physical} cores` : ""} · {hw.logical} threads</dd></div>
         <div><dt>Memory</dt><dd>{Math.round(hw.total_ram_mb / 1024)} GB, {hw.available_ram_mb} MB free</dd></div>
