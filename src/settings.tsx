@@ -82,11 +82,15 @@ function ModelCard({ entry, recommended, selected, onSelect, active }: {
   const slow = m.ref_seconds_10s > SLOW_SECONDS;
   const chip = fit === "ram" ? ["red", "Not enough free memory"] : fit === "disk" ? ["red", "Not enough free storage"]
     : slow ? ["amber", "Slow on many PCs"] : ["green", "Fits this PC"];
+  const tag = m.id === BEST ? "Best · Recommended" : recommended ? "Recommended for this PC" : null;
   return (
     <button className={"card" + (selected ? " selected" : "")} onClick={onSelect} aria-pressed={selected}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <span className="name">{m.name}</span>
-        {active ? <span className="badge">Active</span> : recommended && <span className="badge">Recommended</span>}
+      <div>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <span className="name">{m.name}</span>
+          {active && <span className="badge">Active</span>}
+        </div>
+        {tag && <div className="tags"><span className="badge">{tag}</span></div>}
       </div>
       <div className="small">{m.tagline}</div>
       <dl>
@@ -101,9 +105,12 @@ function ModelCard({ entry, recommended, selected, onSelect, active }: {
   );
 }
 
-/** The model a page starts with selected: the active one once any is installed, else the recommendation. */
+/** Fast is the best model on every PC (owner, 31 Dec 2026); `status.recommended` is the Whisper model that suits this PC. */
+export const BEST = "fast";
+
+/** The model a page starts with selected: the active one once any is installed, else Fast. */
 export const initialModel = (status: Status) =>
-  status.models.some((x) => x.installed) ? status.settings.model : status.recommended ?? "tiny";
+  status.models.some((x) => x.installed) ? status.settings.model : BEST;
 
 /** Asks first when the model may not fit or may feel slow; true to go ahead. */
 export async function confirmModel(status: Status, id: string) {
@@ -131,9 +138,9 @@ export function ModelCards({ status, selected, onSelect }: { status: Status; sel
   );
 }
 
-/** The three model cards with download, used by Settings. */
-export function ModelChooser({ status, progress, setProgress, save }: {
-  status: Status; progress: Progress | null; setProgress: (p: Progress | null) => void; save: Save;
+/** The model cards with download and delete, used by Settings. */
+export function ModelChooser({ status, progress, setProgress, save, refresh }: {
+  status: Status; progress: Progress | null; setProgress: (p: Progress | null) => void; save: Save; refresh: () => Promise<unknown>;
 }) {
   const [choice, setChoice] = useState<string | null>(null);
   const selected = choice ?? initialModel(status);
@@ -155,6 +162,12 @@ export function ModelChooser({ status, progress, setProgress, save }: {
     }
   };
 
+  const remove = async (id: string) => {
+    const m = status.models.find((x) => x.model.id === id)!.model;
+    if (!await ask({ title: `Delete ${m.name}?`, body: `This frees ${mb(m.bytes)}. You can download it again at any time.`, action: `Delete ${m.name}`, danger: true })) return;
+    try { await invoke("delete_model", { id }); toast(`${m.name} deleted.`); await refresh(); } catch (e) { toastError(e); }
+  };
+
   return (
     <>
       <ModelCards status={status} selected={selected} onSelect={setChoice} />
@@ -168,6 +181,8 @@ export function ModelChooser({ status, progress, setProgress, save }: {
             Download {sel.model.name} · {mb(sel.model.bytes)}
           </button>
         )}
+        {sel.installed && status.loaded !== selected && status.settings.model !== selected &&
+          <button className="btn" onClick={() => remove(selected)}>Delete {sel.model.name}</button>}
         {downloading && <button className="btn" onClick={() => invoke("cancel_download")}>Cancel download</button>}
       </div>
       {downloading && (
@@ -712,7 +727,7 @@ export function SettingsPage({ section, status, save, refresh, progress, setProg
     <>
       {is("models") && <section className="panel" id="set-model">
         <h2>Speech model</h2>
-        <ModelChooser status={status} progress={progress} setProgress={setProgress} save={save} />
+        <ModelChooser status={status} progress={progress} setProgress={setProgress} save={save} refresh={refresh} />
       </section>}
 
       {is("recording") && <section className="panel" id="set-microphone">

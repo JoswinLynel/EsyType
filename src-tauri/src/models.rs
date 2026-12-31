@@ -24,20 +24,21 @@ pub struct Model {
 }
 
 pub const MODELS: [Model; 4] = [
-    Model { id: "tiny", engine: "Whisper Tiny", name: "Tiny", tagline: "Low-resource computers", file: "ggml-tiny.en-q5_1.bin", bytes: 32_166_155,
-        sha256: "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b", languages: "English",
-        peak_ram_mb: 245, ref_seconds_10s: 1.2, ref_wer_pct: 5.6 },
+    // Fast first, the Whisper models after it, Tiny last (owner, 31 Dec 2026).
+    // TinyASR (Telegram), not Whisper: stt.rs picks the engine by the .tzf.gz file. Its English pack also knows Russian and
+    // Ukrainian, which EsyType does not offer yet. Measured 31 Dec 2026 on the dev PC (on battery) with the accuracy clips.
+    Model { id: "fast", engine: "TinyASR", name: "Fast", tagline: "Quick and light", file: "en-ru-uk.tzf.gz", bytes: 33_400_935,
+        sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", languages: "English",
+        peak_ram_mb: 135, ref_seconds_10s: 0.3, ref_wer_pct: 3.8 },
     Model { id: "base", engine: "Whisper Base", name: "Base", tagline: "Balanced everyday dictation", file: "ggml-base.en-q5_1.bin", bytes: 59_721_011,
         sha256: "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f", languages: "English",
         peak_ram_mb: 345, ref_seconds_10s: 2.6, ref_wer_pct: 3.4 },
     Model { id: "small", engine: "Whisper Small", name: "Small", tagline: "Computers with more resources", file: "ggml-small-q5_1.bin", bytes: 190_085_487,
         sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb", languages: "99 languages",
         peak_ram_mb: 601, ref_seconds_10s: 8.5, ref_wer_pct: 2.9 },
-    // TinyASR (Telegram), not Whisper: stt.rs picks the engine by the .tzf.gz file. Its English pack also knows Russian and
-    // Ukrainian, which EsyType does not offer yet. Measured 31 Dec 2026 on the dev PC (on battery) with the accuracy clips.
-    Model { id: "fast", engine: "TinyASR", name: "Fast", tagline: "Quick and light", file: "en-ru-uk.tzf.gz", bytes: 33_400_935,
-        sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", languages: "English",
-        peak_ram_mb: 135, ref_seconds_10s: 0.3, ref_wer_pct: 3.8 },
+    Model { id: "tiny", engine: "Whisper Tiny", name: "Tiny", tagline: "Low-resource computers", file: "ggml-tiny.en-q5_1.bin", bytes: 32_166_155,
+        sha256: "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b", languages: "English",
+        peak_ram_mb: 245, ref_seconds_10s: 1.2, ref_wer_pct: 5.6 },
 ];
 /// Provisional default (owner, 17 Nov 2026).
 pub const DEFAULT: &str = "base";
@@ -183,8 +184,8 @@ pub fn download(m: &Model, cancel: &AtomicBool, mut progress: impl FnMut(u64, u6
 mod tests {
     use super::*;
     #[test]
-    fn lineup_is_tiny_base_small_fast() {
-        assert_eq!(MODELS.iter().map(|m| m.id).collect::<Vec<_>>(), ["tiny", "base", "small", "fast"]);
+    fn lineup_is_fast_base_small_tiny() {
+        assert_eq!(MODELS.iter().map(|m| m.id).collect::<Vec<_>>(), ["fast", "base", "small", "tiny"]);
         assert!(url(find("fast").unwrap()).starts_with(PINNED_FAST) || std::env::var("ESYTYPE_MODEL_BASE_URL").is_ok());
         assert!(find(DEFAULT).is_some());
         assert!(MODELS.iter().all(|m| m.sha256.len() == 64));

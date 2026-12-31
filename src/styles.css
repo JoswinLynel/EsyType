@@ -144,6 +144,8 @@ button.card { display: grid; align-content: start; }
 .chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .chip.green { color: var(--et-green); } .chip.amber { color: var(--et-amber); } .chip.red { color: var(--et-red); }
 .badge { padding: 2px 10px; border-radius: 9999px; background: var(--et-text-1); color: var(--et-on-primary); font-size: 12px; font-weight: 600; }
+.card .tags { margin-top: 4px; }   /* Best or Recommended, under the name; Active stays beside it */
+.card .badge { font-size: 11px; padding: 2px 8px; }
 
 .btn { height: 36px; padding: 0 18px; border-radius: 9999px; border: 1px solid var(--et-border); background: var(--et-surface-raised); cursor: pointer; font-weight: 500; }
 .btn:hover { background: var(--et-hover); }
@@ -646,7 +648,8 @@ textarea.over { border-color: var(--et-red); }
 .setup { padding: 28px max(48px, calc((100% - 640px) / 2)) 0; }
 .setup:has(.cards) { padding-inline: max(48px, calc((100% - 816px) / 2)); }   /* the model step: four cards in one row, so the page needs no scroll */
 .setup .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.setup .card { padding: 16px 12px; }
+.setup .card { padding: 12px; }
+.setup:has(.cards) .pc { gap: 4px; margin-bottom: 16px; }   /* with the tags the model step needs these 20 px to fit */
 .setup .card dl { column-gap: 8px; margin-top: 4px; }
 .steps { gap: 6px; justify-content: center; }
 .steps span { flex: none; width: 22px; height: 4px; background: color-mix(in srgb, var(--et-text-1) 20%, transparent); }

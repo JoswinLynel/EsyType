@@ -2,6 +2,19 @@
 
 All notable changes to EsyType are recorded here. Dates are ISO 8601.
 
+## 0.16.0 (2026-12-31)
+
+Fast first and recommended on every PC, and unused models can be deleted (asked for by the owner on 0.15.1, 31 Dec 2026; released on the owner's instruction).
+
+- **Download:** `download/EsyType_0.16.0_x64-setup.exe`, SHA-256 `24a2ad02aee3a00ebe062eb7edca5f4e5cb0dce6657a926c682fe05c45464a8d` (8.1 MB). `download/latest.json` says 0.16.0, so installed 0.9.0 and later copies offer it. Also the GitHub release [v0.16.0](https://github.com/JoswinLynel/EsyType/releases/tag/v0.16.0), with a copy of the Mac app (`EsyType-0.7.4.dmg`, unchanged). The release program needs no Visual C++ runtime DLL.
+- **Not installed on the owner's PC** by this release: the owner updates through the app's notification.
+
+- **Changed: model order** is Fast, Base, Small, Tiny, in Setup and Settings.
+- **Changed: tags.** Fast is tagged "Best · Recommended" on every PC. The Whisper model that suits the PC's free memory and storage (the same choice as before: Base, or Tiny when Base does not fit) is tagged "Recommended for this PC". "Active" stays beside the name of the model in use; "Fits this PC" and the warnings are unchanged.
+- **Changed: Setup starts with Fast selected** for a new user. Its sentence is "Fast is the best choice. Of the Whisper models, Base suits this PC." (the model named is the PC's Whisper pick). Spacing on that step is a little tighter, so it still fits without scrolling (538 of 551 px at the default window size). A user who already has a model keeps it selected.
+- **New: delete a model.** In Settings > Models, select a downloaded model that is not in use and press **Delete**. EsyType asks first, says how much space it frees, and removes the file (and any unfinished download of it); it can be downloaded again. The model in use cannot be deleted, even through the command itself.
+- **Tests:** unit 95/95 (5 skipped by design); `bench/e2e/fast-switch.mjs` 12/12 (now also the card order, the tags, deleting the model in use refused, an unused model deleted through the button and the confirmation); first-run 35/35 (updated: the new sentence, Fast selected first, cards Fast to Tiny); clicks 46/46. Not tested: the light theme and the smallest window size.
+
 ## 0.15.1 (2026-12-31)
 
 The speech model cards name their models (asked for by the owner on 0.15.0, 31 Dec 2026; released on the owner's instruction).
